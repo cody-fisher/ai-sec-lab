@@ -2,7 +2,7 @@
 
 Short, dated notes, one entry per thing learned. Newest at the bottom, because the iPhone Shortcut appends to the end of this file.
 
-Tags: `#bash` `#go` `#linux` `#k8s` `#aws` `#ans` `#identity` `#security` `#git` `#wsl`
+Tags: `#bash` `#go` `#linux` `#k8s` `#aws` `#ans` `#identity` `#security` `#git` `#wsl` `#ai`
 
 ## Searching
 
