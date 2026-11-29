@@ -1,0 +1,5 @@
+# The parent .gitignore only matches a file named exactly ".env".
+# A filled vpn.env holds the PSKs.
+vpn.env
+*.env
+!vpn.env.example
