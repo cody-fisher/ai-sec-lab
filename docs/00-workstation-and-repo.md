@@ -36,7 +36,7 @@ This is the worked example for the template. Items marked **(verify)** are assum
 | --- | --- | --- | --- |
 | OWASP CICD-SEC-1 Insufficient Flow Control | `master` should only change through reviewed PRs | Ruleset: require PR, squash only, block force push, linear history | Partial: admin bypass and the Shortcut skip it |
 | OWASP CICD-SEC-2 Inadequate Identity and Access Management | Several tokens and keys can write to repos | gh token in keyring, SSH key with passphrase | Partial: token scopes not yet reviewed |
-| OWASP CICD-SEC-6 Insufficient Credential Hygiene | Secrets could land in dotfiles or notes | `gitleaks` installed; ADR 0006 requires a full-history scan before going public | Partial: no pre-commit hook yet |
+| OWASP CICD-SEC-6 Insufficient Credential Hygiene | Secrets could land in dotfiles or notes | Global gitleaks pre-commit hook from `dotfiles` (fails closed); gitleaks workflow on PRs and `master`; full-history scan clean 2026-11-29 | Done: `SKIP_GITLEAKS=1` / `--no-verify` skip the hook, but CI still scans |
 | OWASP CICD-SEC-10 Insufficient Logging and Visibility | Need to know who changed what | GitHub audit log exists | Gap: never reviewed; commits unsigned |
 | OWASP Kubernetes K01 Insecure Workload Configurations | kind nodes are privileged containers | Accepted for a local lab; never exposed beyond localhost | Accepted |
 | OWASP Kubernetes K03 Overly Permissive RBAC | My kubeconfig is cluster-admin | Single-user lab | Accepted now; CKA phase adds scoped users |
@@ -62,13 +62,13 @@ This is the worked example for the template. Items marked **(verify)** are assum
 | SSH key | Push to all repos | Same | Keep passphrase; add commit signing (optional item in Next up) |
 | kubeconfig user | cluster-admin on `lab` | Same, for now | Revisit in Phase 2 |
 | Claude Code | Anything my user can do, minus file-tool deny rules | Read and write repo files, run tests | Keep deny rules; turn on the sandbox for OS-level enforcement **(verify)** |
-| aws-mcp server | Nothing (credentials expired) | Nothing until Phase 1 | Remove it, per ADR 0005 |
+| aws-mcp server | Nothing: removed 2026-11-29 from the desktop app and from Claude Code's user config. It had been connected with the management-account profile | Nothing (ADR 0005) | Done; `claude mcp list` should show no AWS server |
 
 ## 5. Known gaps
 
 - [ ] **Shortcut needs the admin bypass.** Fine for a solo lab; in a team the bypass would defeat the ruleset. Fix with a scoped token on a separate branch or repo.
 - [ ] **Commits aren't signed.** I can't prove authorship. Planned: SSH commit signing + ADR.
-- [ ] **No pre-commit secret scan.** `gitleaks` runs by hand. Add a pre-commit hook in `dotfiles` so every repo gets it.
+- [x] **No pre-commit secret scan.** Fixed 2026-11-29: `dotfiles` sets `core.hooksPath` to a gitleaks pre-commit hook for every repo, and `.github/workflows/gitleaks.yml` scans PRs and `master` as a backstop.
 - [ ] **Decoded tokens may land in shell history.** The `jwt`/`b64d` helpers are used on real tokens. Add `HISTCONTROL=ignorespace` and paste tokens with a leading space, or read them from the clipboard instead of the command line.
 - [ ] **AI tools can read local credentials through scripts.** Deny rules aren't OS-level. Tracked as a Phase 4 threat-model input.
 - [ ] **Ollama has no authentication** once it listens on 0.0.0.0. The firewall rule limits the source range; a production version would put agentgateway with auth in front of it (Phase 3).
@@ -76,8 +76,8 @@ This is the worked example for the template. Items marked **(verify)** are assum
 
 ## Before sharing
 
-- [ ] `gitleaks detect` over the full history of `ai-sec-lab`, `identity-labs` and `dotfiles`
-- [x] No long-lived cloud credentials in any repo (AWS creds expired, never committed **(verify with gitleaks)**)
+- [x] `gitleaks git` over the full history of `ai-sec-lab`, `identity-labs` and `dotfiles`: clean on 2026-11-29 (36, 4 and 14 commits). Run again just before sharing.
+- [x] No long-lived cloud credentials in any repo (never committed; confirmed by the full-history scan above)
 - [ ] Images pinned by digest and signed: n/a yet
 - [ ] Actions pinned to a commit SHA: n/a until Lab B
 - [ ] README links this review and lists the known gaps
