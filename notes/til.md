@@ -30,3 +30,4 @@ Expand it into a full entry at the end of the session.
   - Client certs need `clientAuth` EKU if EKU is present; chain depth 4, 16 KB max.
   - Cert details (subject, serial, verify status) land in NLB access logs.
   - No TLS session resumption in verify mode.
+- 2026-11-29 #git During a rebase, `--ours` is the branch you rebase onto; `--theirs` is your own commits.
