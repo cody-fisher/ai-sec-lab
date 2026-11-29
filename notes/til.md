@@ -36,3 +36,4 @@ Expand it into a full entry at the end of the session.
 - 2026-11-29 #git During a rebase, `--ours` is the branch you're rebasing onto and `--theirs` is your own commits (the reverse of a merge).
 - 2026-11-29 #bash A quoted heredoc delimiter (<<'EOF') passes text exactly as typed: no $ expansion, no backticks run, apostrophes are fine.
 - 2026-11-29 #ai A CLAUDE.md in a subfolder only loads when Claude Code reads files there; import it from the root CLAUDE.md with an @path line.
+- 2026-11-29 #aws #bash Starship's aws module hides itself unless it finds keys, SSO or credential_process; aws login + role profiles need force_display = true.
