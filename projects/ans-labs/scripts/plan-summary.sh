@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Plan summary for the ANS labs: the generic tfplan-summary (dotfiles,
+# 48-tfplan.sh) with the lab's Name prefix, plus checks for the ans-labs rules
+# in ../CLAUDE.md and ADR 0007 that only make sense in this repo.
+#
+# Usage (from a lab folder, e.g. projects/ans-labs/lab2-vpn):
+#   ../scripts/plan-summary.sh              # newest *.tfplan in the current dir
+#   ../scripts/plan-summary.sh lab2.tfplan
+#
+# Runs `terraform show -json`: reads the plan only, no AWS credentials needed.
+set -euo pipefail
+
+die() { echo "plan-summary: $*" >&2; exit 1; }
+
+TFPLAN_LIB=${TFPLAN_LIB:-$HOME/.bashrc.d/48-tfplan.sh}
+[[ -r $TFPLAN_LIB ]] || die "needs tfplan-summary from dotfiles ($TFPLAN_LIB not found; set TFPLAN_LIB)"
+# shellcheck source=/dev/null
+source "$TFPLAN_LIB"
+
+plan=${1:-$(ls -t ./*.tfplan 2>/dev/null | head -n1 || true)}
+[[ -n $plan && -f $plan ]] || die "no plan file (pass one, or run where a *.tfplan is)"
+
+# Lab folder "lab2-vpn" -> Name prefix "lab2-".
+lab=${PWD##*/}
+tfplan-summary -p "${lab%%-*}-" "$plan"
+
+echo
+echo "== ans-labs rules (ADR 0007) =="
+terraform show -json "$plan" | jq -r '
+  [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $rc
+  | [ ( $rc[] | select(.type == "aws_iam_role" or .type == "aws_iam_instance_profile")
+        | select(.change.after.path != "/ans-lab/")
+        | "!! IAM path is not /ans-lab/: \(.address)" ),
+      ( $rc[] | select(.type == "aws_iam_role_policy" or .type == "aws_iam_policy")
+        | "!! inline/customer managed policy, the lab role cannot create it: \(.address)" ),
+      ( $rc[] | select(.type == "aws_iam_role_policy_attachment")
+        | select(.change.after.policy_arn as $p
+                 | ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+                    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"] | index($p) | not)
+        | "!! policy the lab role cannot attach: \(.address) = \(.change.after.policy_arn)" ),
+      ( .configuration.provider_config // {} | to_entries[]
+        | select(.value.name == "aws")
+        | (.value.expressions // {} | keys - ["region", "default_tags"])[]
+        | "!! provider block sets \(.) (only region and default_tags are allowed)" ),
+      ( (.variables.region.value // "us-east-1") as $r
+        | select($r != "us-east-1" and $r != "us-west-2")
+        | "!! region \($r) is outside the lab role (us-east-1/us-west-2)" ) ]
+  | if length == 0 then "ok: IAM paths, policies, provider block, region" else .[] end
+'
