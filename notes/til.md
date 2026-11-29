@@ -32,3 +32,4 @@ Expand it into a full entry at the end of the session.
   - No TLS session resumption in verify mode.
 - 2026-11-29 #git During a rebase, `--ours` is the branch you rebase onto; `--theirs` is your own commits.
 - 2026-11-29 #bash `$(...)` strips all trailing newlines from command output; printf one back to normalize a file ending.
+- 2026-11-29 #git During a rebase, `--ours` is the branch you rebase onto and `--theirs` is your own commits (the reverse of a merge).
