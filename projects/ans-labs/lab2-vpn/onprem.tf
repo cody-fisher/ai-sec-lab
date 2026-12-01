@@ -1,4 +1,4 @@
-# VPC "onprem": the simulated data centre with a strongSwan + FRR router.
+# VPC "onprem": the simulated data center with a strongSwan + FRR router.
 
 #trivy:ignore:AWS-0178 Flow Logs need a service role the lab role can't create (ADR 0007); console step if wanted.
 resource "aws_vpc" "onprem" {

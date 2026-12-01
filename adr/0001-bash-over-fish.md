@@ -25,7 +25,7 @@ Use bash as the lab shell in WSL, with:
 
 ## Consequences
 
-- Exam-style habits get practised every session, not just during exam prep.
-- I lose fish's autosuggestions. If I miss them, `ble.sh` can add similar behaviour to bash later.
+- Exam-style habits get practiced every session, not just during exam prep.
+- I lose fish's autosuggestions. If I miss them, `ble.sh` can add similar behavior to bash later.
 - Any shell config or helper script I write for the lab must work in plain bash.
 - Revisit after the CKS exam. Once the exams are done, the main reason for this decision goes away.
