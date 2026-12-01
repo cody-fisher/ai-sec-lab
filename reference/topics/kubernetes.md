@@ -9,4 +9,4 @@ Local cluster: kind, config in [clusters/lab.yaml](../../clusters/lab.yaml)
 
 Shortcuts: `k`, `$do`, `$now`, `kev`, `kdebug`, `kcheck`, `lab-up/down/reset`
 (`dothelp kube`). The CKA exam terminal provides `k` and completion only, so
-practise the full commands.
+practice the full commands.

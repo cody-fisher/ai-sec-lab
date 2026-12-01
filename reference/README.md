@@ -1,6 +1,6 @@
 # Reference
 
-Commands I've used in these labs, organised by tool, with what each one does
+Commands I've used in these labs, organized by tool, with what each one does
 and the gotchas that cost me time. Lab notes record what happened; these pages
 are what to reach for next time.
 

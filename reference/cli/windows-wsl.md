@@ -19,5 +19,5 @@
 | `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)` | Am I elevated? | `IsInRole('Administrator')` with a string gives the wrong answer |
 
 `E_ACCESSDENIED` on the `.vhdx`, with a healthy disk and correct permissions,
-meant a lock held by a Windows virtualisation service, not a permissions
+meant a lock held by a Windows virtualization service, not a permissions
 problem.
