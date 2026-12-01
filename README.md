@@ -91,6 +91,7 @@ ai-sec-lab/
 ├── projects/      # one folder per hands-on project, each with its own README
 ├── console/       # Trust Console: Go backend, Postgres schema, React frontend
 ├── notes/         # what I learned, numbered in the order I learned it
+├── reference/     # command cheatsheets by tool, and topic indexes
 ├── adr/           # architecture decision records
 └── README.md
 ```
