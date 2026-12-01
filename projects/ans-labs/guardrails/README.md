@@ -46,9 +46,14 @@ Then click **Confirm subscription** in the email from AWS Notifications.
 Nothing is emailed until you do.
 
 Optional: Cost Anomaly Detection (daily email for spend spikes of $1 or
-more). Check *Billing → Cost Anomaly Detection* first; an account can have
-only one AWS services monitor. If none exists, add
-`CreateAnomalyMonitor=true` to the overrides.
+more). An account can have only one AWS services monitor, so check *Billing →
+Cost Anomaly Detection* first:
+
+| What you find | Add to the overrides |
+| --- | --- |
+| No services monitor | `CreateAnomalyMonitor=true` |
+| AWS's `Default-Services-Monitor` **with** an alert subscription that emails you | Nothing; you're covered |
+| `Default-Services-Monitor` with **no** alert subscription | `ExistingAnomalyMonitorArn=<its ARN>` (on the monitor's details page) |
 
 ## Test it
 

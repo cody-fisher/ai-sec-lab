@@ -48,9 +48,22 @@ Parameters:
       Create a Cost Anomaly Detection services monitor with a daily email.
       Leave false if the account already has an AWS services monitor (only one
       is allowed); check Billing > Cost Anomaly Detection first.
+  ExistingAnomalyMonitorArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[-a-z]*:ce::[0-9]{12}:anomalymonitor/[-a-zA-Z0-9]+$"
+    ConstraintDescription: Empty, or a Cost Explorer anomaly monitor ARN.
+    Description: >-
+      ARN of an existing monitor (e.g. AWS's Default-Services-Monitor) to
+      attach the daily email to, instead of creating one. Use only if that
+      monitor has no alert subscription yet. Ignored when CreateAnomalyMonitor
+      is true.
 
 Conditions:
   WantAnomalyMonitor: !Equals [!Ref CreateAnomalyMonitor, "true"]
+  UseExistingMonitor: !And
+    - !Not [!Condition WantAnomalyMonitor]
+    - !Not [!Equals [!Ref ExistingAnomalyMonitorArn, ""]]
 
 Resources:
   # ---------------------------------------------------------------- email ---
@@ -461,6 +474,20 @@ Resources:
       SubscriptionName: lab-services-daily
       Frequency: DAILY
       MonitorArnList: [!Ref AnomalyMonitor]
+      Subscribers:
+        - Type: EMAIL
+          Address: !Ref NotificationEmail
+      ThresholdExpression: '{"Dimensions": {"Key": "ANOMALY_TOTAL_IMPACT_ABSOLUTE", "Values": ["1"], "MatchOptions": ["GREATER_THAN_OR_EQUAL"]}}'
+
+  # Same email, attached to a monitor that already exists (AWS's
+  # Default-Services-Monitor), for accounts where creating one would fail.
+  ExistingMonitorSubscription:
+    Type: AWS::CE::AnomalySubscription
+    Condition: UseExistingMonitor
+    Properties:
+      SubscriptionName: lab-services-daily
+      Frequency: DAILY
+      MonitorArnList: [!Ref ExistingAnomalyMonitorArn]
       Subscribers:
         - Type: EMAIL
           Address: !Ref NotificationEmail

@@ -3,9 +3,20 @@
 
   // Validate and autocomplete Kubernetes manifests in project folders.
   // clusters/ is left out: kind's Cluster config isn't a Kubernetes object.
+  // ans-labs/ is left out: its YAML is CloudFormation and cloud-init.
   "yaml.schemas": {
-    "kubernetes": ["projects/**/*.yaml", "projects/**/*.yml"]
+    "kubernetes": ["projects/**/*.yaml", "projects/**/*.yml", "!projects/ans-labs/**"]
   },
+
+  // CloudFormation short-form functions, so the YAML extension doesn't flag
+  // them as unknown tags (cfn-lint does the real validation).
+  "yaml.customTags": [
+    "!And sequence", "!Base64 scalar", "!Cidr sequence", "!Condition scalar",
+    "!Equals sequence", "!FindInMap sequence", "!GetAZs scalar", "!GetAtt scalar",
+    "!GetAtt sequence", "!If sequence", "!ImportValue scalar", "!Join sequence",
+    "!Not sequence", "!Or sequence", "!Ref scalar", "!Select sequence",
+    "!Split sequence", "!Sub scalar", "!Sub sequence"
+  ],
 
   // Hide noise from search and the file explorer
   "files.exclude": {
