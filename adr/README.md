@@ -9,6 +9,11 @@ Each file records one decision: the context, what I chose, what else I considere
 | [0003](0003-commit-message-convention.md) | PR titles use `area(scope): summary`; branch commits are free-form | Accepted |
 | [0004](0004-kind-for-local-cluster.md) | Use kind for the local Kubernetes cluster | Accepted |
 | [0005](0005-defer-aws-mcp-connector.md) | Don't give AI tools AWS access until a lab-only, least-privilege role exists | Accepted |
+| [0006](0006-learning-repos-private.md) | Learning repos stay private; finished work is linked from ai-sec-lab | Proposed |
+| [0007](0007-terraform-aws-credentials.md) | Terraform runs as a scoped lab role with short-lived credentials | Accepted |
+| [0008](0008-claude-code-files-local-only.md) | Claude Code files (`CLAUDE.md`, `BRIEF.md`, `.claude/`) stay out of git | Accepted |
+| [0009](0009-certification-labs.md) | Certification labs: Terraform scaffolding, exam subject by hand, same-day teardown | Accepted |
+| [0010](0010-secret-scanning.md) | Secret scanning before every commit (fails closed) and in CI | Accepted |
 
 ## Template
 

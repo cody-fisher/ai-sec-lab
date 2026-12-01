@@ -81,7 +81,13 @@ gantt
 | 4 | Apr 26 – Jun 13 | Agents, MCP, delegation, sandboxing, attacks | Secured MCP agent, red-team report, AgentCore comparison | ⚪ Not started |
 | 5 | Jun 14 – Jul 31 | Communicating architecture | Reference architecture, ADRs, recorded demo | ⚪ Not started |
 
-Certifications I'm working toward alongside the lab: AWS Advanced Networking (ANS-C01), AWS Security Specialty (SCS-C03) and CKA.
+Certifications I'm working toward alongside the lab: AWS Advanced Networking (ANS-C01), AWS Security Specialty (SCS-C03) and CKA. Their labs follow [ADR 0009](adr/0009-certification-labs.md): Terraform builds the scaffolding, the exam subject is built by hand, everything is torn down the same day.
+
+| Cert | Exam | Labs | Notes | Lab index and commands |
+| --- | --- | --- | --- | --- |
+| ANS-C01 | 2026-12-12 | [projects/ans-labs](projects/ans-labs/) | [notes/ans](notes/ans/) | [reference/topics/ans-c01](reference/topics/ans-c01.md) |
+| SCS-C03 | *after ANS* | *projects/scs-labs (planned)* | | |
+| CKA | *Phase 2* | cluster labs in [projects](projects/) | [notes](notes/) | [reference/topics/kubernetes](reference/topics/kubernetes.md) |
 
 ## Repository layout
 
@@ -99,7 +105,7 @@ ai-sec-lab/
 
 - **Build first, then explain.** Each topic gets a working example before it gets a write-up.
 - **Break things on purpose.** Every note includes an "Experiments" section: what I broke, what I expected and what actually happened.
-- **Reproducible or it didn't happen.** Clusters, infrastructure and configuration live in code. Nothing is clicked together by hand.
+- **Reproducible or it didn't happen.** Clusters, infrastructure and configuration live in code. Nothing is clicked together by hand, except the exam subject in certification labs, on purpose ([ADR 0009](adr/0009-certification-labs.md)).
 - **No secrets in this repo.** The whole point is workload identity; there should be nothing to leak.
 - **Write down decisions.** When I choose one approach over another, an ADR in `adr/` records why.
 - **Keep a list of what I don't know.** Each note ends with open questions. Answering them drives the next step.
