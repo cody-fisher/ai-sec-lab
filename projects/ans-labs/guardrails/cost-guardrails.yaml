@@ -1,0 +1,478 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Cost guardrails for the ANS/SCS lab account (ADR 0011). A nightly report
+  stops running EC2 instances and emails everything still billing in
+  us-east-1, us-west-2 and global services. Two early-morning passes delete
+  only resources tagged Project=ans-labs and DeleteBy=same-day. Deploy once
+  in us-east-1 with the admin profile and leave it up.
+
+Parameters:
+  NotificationEmail:
+    Type: String
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: Where reports go. Confirm the SNS subscription email after the first deploy.
+  ScheduleTimezone:
+    Type: String
+    Default: America/New_York
+    Description: IANA time zone for all schedules (daylight saving time handled).
+  ReportSchedule:
+    Type: String
+    Default: cron(0 1 * * ? *)
+    Description: Nightly report + EC2 stop.
+  DeleteSchedule:
+    Type: String
+    Default: cron(0 5 * * ? *)
+    Description: First deletion pass.
+  DeleteRetrySchedule:
+    Type: String
+    Default: cron(30 5 * * ? *)
+    Description: Second deletion pass (TGWs and customer gateways whose dependents were still deleting).
+  MorningCheckSchedule:
+    Type: String
+    Default: cron(0 7 * * ? *)
+    Description: Morning report; emails only if something is still billing.
+  DeletionState:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: DISABLED turns off both deletion passes (reports keep running).
+  SkipTagKey:
+    Type: String
+    Default: keep-running
+    Description: Instances with this tag set to "true" are never stopped.
+  CreateAnomalyMonitor:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Create a Cost Anomaly Detection services monitor with a daily email.
+      Leave false if the account already has an AWS services monitor (only one
+      is allowed); check Billing > Cost Anomaly Detection first.
+
+Conditions:
+  WantAnomalyMonitor: !Equals [!Ref CreateAnomalyMonitor, "true"]
+
+Resources:
+  # ---------------------------------------------------------------- email ---
+  #trivy:ignore:AWS-0136 Messages hold resource IDs only; a customer-managed key ($1/month) adds nothing here.
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: lab-guardrails
+      KmsMasterKeyId: alias/aws/sns
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  # --------------------------------------------------------------- report ---
+  #trivy:ignore:AWS-0017 Logs hold resource IDs only; a customer-managed key costs more than the logs.
+  ReportLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+  ReportPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Read billing resources, stop EC2 instances, publish the report
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Describe
+            Effect: Allow
+            Action:
+              - ec2:DescribeInstances
+              - ec2:DescribeAddresses
+              - ec2:DescribeNatGateways
+              - ec2:DescribeTransitGateways
+              - ec2:DescribeTransitGatewayAttachments
+              - ec2:DescribeVpnConnections
+              - ec2:DescribeCustomerGateways
+              - ec2:DescribeVpcEndpoints
+              - elasticloadbalancing:DescribeLoadBalancers
+              - elasticloadbalancing:DescribeTags
+              - cloudfront:ListDistributions
+              - globalaccelerator:ListAccelerators
+            Resource: "*"
+          - Sid: StopInstances
+            Effect: Allow
+            Action: ec2:StopInstances
+            Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: [us-east-1, us-west-2]
+          - Sid: Publish
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+          - Sid: Logs
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents]
+            Resource: !GetAtt ReportLogGroup.Arn
+
+  ReportRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns: [!Ref ReportPolicy]
+
+  #trivy:ignore:AWS-0066 X-Ray tracing isn't worth the cost for a nightly 10-second job.
+  ReportFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Stop lab EC2 and email what is still billing (lab-guardrails)
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 120
+      Role: !GetAtt ReportRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ReportLogGroup
+      Environment:
+        Variables:
+          TOPIC_ARN: !Ref AlertTopic
+          SKIP_TAG_KEY: !Ref SkipTagKey
+      Code:
+        ZipFile: |
+          # Report: stop running EC2 (except SKIP_TAG_KEY=true), list what bills.
+          import os, boto3
+          REGIONS = ["us-east-1", "us-west-2"]
+          SKIP = os.environ["SKIP_TAG_KEY"]
+          GONE = ("deleted", "deleting", "failed", "rejected")
+
+          def tags(x):
+              return {t["Key"]: t["Value"] for t in x.get("Tags") or []}
+
+          def mark(t):
+              ok = t.get("Project") == "ans-labs" and t.get("DeleteBy") == "same-day"
+              return "lab-tagged" if ok else "NOT TAGGED, delete by hand"
+
+          def scan(r, stop):
+              e, out, run = boto3.client("ec2", region_name=r), [], []
+              add = lambda k, i, t: out.append(f"{r}  {k}  {i}  [{mark(t)}]")
+              f = [{"Name": "instance-state-name", "Values": ["pending", "running"]}]
+              for p in e.get_paginator("describe_instances").paginate(Filters=f):
+                  for v in p["Reservations"]:
+                      for i in v["Instances"]:
+                          t = tags(i)
+                          if t.get(SKIP, "").lower() == "true":
+                              add("instance (kept running)", i["InstanceId"], t)
+                          else:
+                              run.append(i["InstanceId"])
+              if run and stop:
+                  e.stop_instances(InstanceIds=run)
+                  out += [f"{r}  instance {i}  [stopped now]" for i in run]
+              for a in e.describe_addresses()["Addresses"]:
+                  add("elastic IP", a["PublicIp"], tags(a))
+              for n in e.describe_nat_gateways()["NatGateways"]:
+                  if n["State"] not in GONE: add("NAT gateway", n["NatGatewayId"], tags(n))
+              for v in e.describe_vpn_connections()["VpnConnections"]:
+                  if v["State"] not in GONE: add("VPN", v["VpnConnectionId"], tags(v))
+              for a in e.describe_transit_gateway_attachments()["TransitGatewayAttachments"]:
+                  if a["State"] not in GONE:
+                      add("TGW attachment " + a["ResourceType"], a["TransitGatewayAttachmentId"], tags(a))
+              for g in e.describe_transit_gateways()["TransitGateways"]:
+                  if g["State"] not in GONE: add("transit gateway", g["TransitGatewayId"], tags(g))
+              for v in e.describe_vpc_endpoints()["VpcEndpoints"]:
+                  if v["VpcEndpointType"] != "Gateway" and v["State"].lower() not in GONE:
+                      add("interface endpoint", v["VpcEndpointId"], tags(v))
+              lb = boto3.client("elbv2", region_name=r)
+              for b in lb.describe_load_balancers()["LoadBalancers"]:
+                  d = lb.describe_tags(ResourceArns=[b["LoadBalancerArn"]])["TagDescriptions"]
+                  add("load balancer", b["LoadBalancerName"], d[0] if d else {})
+              return out
+
+          def handler(event, context):
+              out = []
+              for r in REGIONS:
+                  out += scan(r, event.get("stop", True))
+              for d in boto3.client("cloudfront").list_distributions()["DistributionList"].get("Items", []):
+                  if d["Enabled"]: out.append(f"global  CloudFront {d['Id']}  [report only]")
+              ga = boto3.client("globalaccelerator", region_name="us-west-2")
+              for a in ga.list_accelerators()["Accelerators"]:
+                  out.append(f"global  Global Accelerator {a['Name']}  [report only]")
+              print(out)
+              if out:
+                  boto3.client("sns").publish(
+                      TopicArn=os.environ["TOPIC_ARN"],
+                      Subject=f"[lab-guardrails] {event.get('label', 'report')}: {len(out)} item(s)",
+                      Message="\n".join(out) + "\n\nLab-tagged items are deleted by the 05:00/05:30 passes.")
+              return {"items": out}
+
+  # --------------------------------------------------------------- delete ---
+  #trivy:ignore:AWS-0017 Logs hold resource IDs only; a customer-managed key costs more than the logs.
+  DeleteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+  DeletePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Delete billing resources, only when tagged Project=ans-labs and DeleteBy=same-day
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Describe
+            Effect: Allow
+            Action:
+              - ec2:DescribeAddresses
+              - ec2:DescribeNatGateways
+              - ec2:DescribeTransitGateways
+              - ec2:DescribeTransitGatewayAttachments
+              - ec2:DescribeVpnConnections
+              - ec2:DescribeCustomerGateways
+              - ec2:DescribeVpcEndpoints
+              - elasticloadbalancing:DescribeLoadBalancers
+              - elasticloadbalancing:DescribeTags
+            Resource: "*"
+          - Sid: DeleteOnlyLabTagged
+            Effect: Allow
+            Action:
+              - ec2:DeleteVpnConnection
+              - ec2:DeleteTransitGatewayVpcAttachment
+              - ec2:DeleteTransitGatewayPeeringAttachment
+              - ec2:DeleteTransitGateway
+              - ec2:DeleteCustomerGateway
+              - ec2:DeleteNatGateway
+              - ec2:DeleteVpcEndpoints
+              - ec2:DisassociateAddress
+              - ec2:ReleaseAddress
+              - elasticloadbalancing:DeleteLoadBalancer
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:ResourceTag/Project: ans-labs
+                aws:ResourceTag/DeleteBy: same-day
+                aws:RequestedRegion: [us-east-1, us-west-2]
+          - Sid: Publish
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+          - Sid: Logs
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents]
+            Resource: !GetAtt DeleteLogGroup.Arn
+
+  DeleteRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns: [!Ref DeletePolicy]
+
+  #trivy:ignore:AWS-0066 X-Ray tracing isn't worth the cost for a nightly job.
+  DeleteFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Delete lab-tagged billing resources left after a lab (lab-guardrails)
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 300
+      Role: !GetAtt DeleteRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref DeleteLogGroup
+      Environment:
+        Variables:
+          TOPIC_ARN: !Ref AlertTopic
+      Code:
+        ZipFile: |
+          # Deletes lab-tagged billing resources; see README. {"dry_run": true} lists.
+          import os, boto3
+          REGIONS = ["us-east-1", "us-west-2"]
+          GONE = ("deleted", "deleting", "failed", "rejected")
+
+          def lab(x):
+              t = {t["Key"]: t["Value"] for t in x.get("Tags") or []}
+              return t.get("Project") == "ans-labs" and t.get("DeleteBy") == "same-day"
+
+          def handler(event, context):
+              dry, log = bool(event.get("dry_run")), []
+
+              def do(r, what, fn, **kw):
+                  if dry:
+                      return log.append(f"{r}  would delete {what}")
+                  try:
+                      fn(**kw); log.append(f"{r}  deleted {what}")
+                  except Exception as x:
+                      log.append(f"{r}  FAILED {what}: {x}")
+
+              for r in REGIONS:
+                  e, lb = boto3.client("ec2", region_name=r), boto3.client("elbv2", region_name=r)
+                  for b in lb.describe_load_balancers()["LoadBalancers"]:
+                      d = lb.describe_tags(ResourceArns=[b["LoadBalancerArn"]])["TagDescriptions"]
+                      if d and lab(d[0]):
+                          do(r, "load balancer " + b["LoadBalancerName"], lb.delete_load_balancer, LoadBalancerArn=b["LoadBalancerArn"])
+                  for n in e.describe_nat_gateways()["NatGateways"]:
+                      if n["State"] not in GONE and lab(n):
+                          do(r, "NAT " + n["NatGatewayId"], e.delete_nat_gateway, NatGatewayId=n["NatGatewayId"])
+                  for v in e.describe_vpc_endpoints()["VpcEndpoints"]:
+                      if v["State"].lower() not in GONE and lab(v):
+                          do(r, "endpoint " + v["VpcEndpointId"], e.delete_vpc_endpoints, VpcEndpointIds=[v["VpcEndpointId"]])
+                  vpns = [v for v in e.describe_vpn_connections()["VpnConnections"] if v["State"] not in GONE]
+                  for v in vpns:
+                      if lab(v):
+                          do(r, "VPN " + v["VpnConnectionId"], e.delete_vpn_connection, VpnConnectionId=v["VpnConnectionId"])
+                  atts = [a for a in e.describe_transit_gateway_attachments()["TransitGatewayAttachments"] if a["State"] not in GONE]
+                  for a in atts:
+                      i, k = a["TransitGatewayAttachmentId"], a["ResourceType"]
+                      if lab(a) and k == "vpc":
+                          do(r, "TGW attachment " + i, e.delete_transit_gateway_vpc_attachment, TransitGatewayAttachmentId=i)
+                      elif lab(a) and k == "peering":
+                          do(r, "TGW peering " + i, e.delete_transit_gateway_peering_attachment, TransitGatewayAttachmentId=i)
+                  for g in e.describe_transit_gateways()["TransitGateways"]:
+                      i = g["TransitGatewayId"]
+                      if g["State"] in GONE or not lab(g):
+                          continue
+                      if any(a["TransitGatewayId"] == i for a in atts):
+                          log.append(f"{r}  waiting: {i} still has attachments (next pass)")
+                      else:
+                          do(r, "TGW " + i, e.delete_transit_gateway, TransitGatewayId=i)
+                  for c in e.describe_customer_gateways()["CustomerGateways"]:
+                      i = c["CustomerGatewayId"]
+                      if c["State"] in GONE or not lab(c):
+                          continue
+                      if any(v["CustomerGatewayId"] == i for v in vpns):
+                          log.append(f"{r}  waiting: {i} still used by a VPN (next pass)")
+                      else:
+                          do(r, "customer gateway " + i, e.delete_customer_gateway, CustomerGatewayId=i)
+                  for a in e.describe_addresses()["Addresses"]:
+                      if lab(a):
+                          if a.get("AssociationId"):
+                              do(r, "EIP association " + a["PublicIp"], e.disassociate_address, AssociationId=a["AssociationId"])
+                          do(r, "EIP " + a["PublicIp"], e.release_address, AllocationId=a["AllocationId"])
+              print(log)
+              if log:
+                  boto3.client("sns").publish(
+                      TopicArn=os.environ["TOPIC_ARN"],
+                      Subject=f"[lab-guardrails] {'dry run' if dry else 'deletion pass'}: {len(log)} action(s)",
+                      Message="\n".join(log))
+              return {"log": log}
+
+  # ------------------------------------------------------------ schedules ---
+  SchedulerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Invoke the two guardrail functions only
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: [!GetAtt ReportFunction.Arn, !GetAtt DeleteFunction.Arn]
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns: [!Ref SchedulerPolicy]
+
+  NightlyReport:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Stop lab EC2 and email what is still billing
+      ScheduleExpression: !Ref ReportSchedule
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !GetAtt ReportFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"label": "nightly report"}'
+        RetryPolicy: { MaximumRetryAttempts: 3, MaximumEventAgeInSeconds: 3600 }
+
+  DeletePass:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Delete lab-tagged billing resources (first pass)
+      ScheduleExpression: !Ref DeleteSchedule
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      State: !Ref DeletionState
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !GetAtt DeleteFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: "{}"
+        RetryPolicy: { MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 1200 }
+
+  DeleteRetryPass:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Delete lab-tagged billing resources (second pass)
+      ScheduleExpression: !Ref DeleteRetrySchedule
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      State: !Ref DeletionState
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !GetAtt DeleteFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: "{}"
+        RetryPolicy: { MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 1200 }
+
+  MorningCheck:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Email only if anything is still billing after the deletion passes
+      ScheduleExpression: !Ref MorningCheckSchedule
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !GetAtt ReportFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"label": "morning check"}'
+        RetryPolicy: { MaximumRetryAttempts: 3, MaximumEventAgeInSeconds: 3600 }
+
+  # ----------------------------------------------- cost anomaly (optional) ---
+  AnomalyMonitor:
+    Type: AWS::CE::AnomalyMonitor
+    Condition: WantAnomalyMonitor
+    Properties:
+      MonitorName: lab-services
+      MonitorType: DIMENSIONAL
+      MonitorDimension: SERVICE
+
+  AnomalySubscription:
+    Type: AWS::CE::AnomalySubscription
+    Condition: WantAnomalyMonitor
+    Properties:
+      SubscriptionName: lab-services-daily
+      Frequency: DAILY
+      MonitorArnList: [!Ref AnomalyMonitor]
+      Subscribers:
+        - Type: EMAIL
+          Address: !Ref NotificationEmail
+      ThresholdExpression: '{"Dimensions": {"Key": "ANOMALY_TOTAL_IMPACT_ABSOLUTE", "Values": ["1"], "MatchOptions": ["GREATER_THAN_OR_EQUAL"]}}'
+
+Outputs:
+  ReportFunctionName:
+    Description: 'Invoke by hand to test; payload {"stop": false} reports without stopping'
+    Value: !Ref ReportFunction
+  DeleteFunctionName:
+    Description: 'Invoke by hand with payload {"dry_run": true} to see what it would delete'
+    Value: !Ref DeleteFunction
+  AlertTopicArn:
+    Description: SNS topic for the reports
+    Value: !Ref AlertTopic
