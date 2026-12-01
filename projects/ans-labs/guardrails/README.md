@@ -35,34 +35,32 @@ deleted. The lab runbooks tag everything; Terraform adds the tags through
 ```bash
 aws login --profile admin
 cd projects/ans-labs/guardrails
-aws cloudformation deploy --profile admin --region us-east-1 \
-  --stack-name lab-cost-guardrails \
-  --template-file cost-guardrails.yaml \
-  --capabilities CAPABILITY_IAM \
-  --parameter-overrides NotificationEmail=<ops address> \
-    AnomalyEmail=<billing address> \
-    ExistingAnomalyMonitorArn=<Default-Services-Monitor ARN>
+./deploy.sh
 ```
 
+`deploy.sh` reads the account's **alternate contacts** (*Account settings →
+Alternate contacts*), so no address is typed or committed:
+
+| Parameter | Comes from | Gets |
+| --- | --- | --- |
+| `NotificationEmail` | Operations contact | Nightly reports and deletion results |
+| `AnomalyEmail` | Billing contact | Cost Anomaly Detection alerts |
+| `ExistingAnomalyMonitorArn` | AWS's `Default-Services-Monitor`, if it exists | The monitor the anomaly email attaches to |
+
+It prints what it found and asks before deploying. Extra `Key=Value`
+overrides go after it, e.g. `./deploy.sh DeletionState=DISABLED`. Contacts
+are read at deploy time: change one in Account settings, run it again.
+
 Then click **Confirm subscription** in the email from AWS Notifications (sent
-to the ops address). The reports go nowhere until you do.
+to the Operations contact). The reports go nowhere until you do. Anomaly
+emails come straight from Cost Anomaly Detection; nothing to confirm.
 
-**Two addresses:** `NotificationEmail` gets the operational mail (what's still
-running, what was deleted); `AnomalyEmail` gets spend alerts. Leave
-`AnomalyEmail` out to send both to one address.
-
-**Cost Anomaly Detection** (daily email when an anomaly's impact reaches
-`AnomalyThresholdUSD`, default $3, about one forgotten lab day). An account
-can have only one AWS services monitor, so check *Billing → Cost Anomaly
-Detection* first:
-
-| What you find | Overrides |
-| --- | --- |
-| No services monitor | `CreateAnomalyMonitor=true` |
-| AWS's `Default-Services-Monitor` (its own subscription is usually $100 and 40%, too high for a lab account) | `ExistingAnomalyMonitorArn=<its ARN>`: adds a second, low-threshold subscription and leaves AWS's alone |
-| You don't want anomaly email from this stack | Neither |
-
-The monitor's ARN is on its details page in the console.
+**Cost Anomaly Detection:** daily email when an anomaly's impact reaches
+`AnomalyThresholdUSD` (default $3, about one forgotten lab day). AWS's own
+subscription on `Default-Services-Monitor` (usually $100 and 40%, too high for
+a lab account) is left alone; this adds a second one. An account can have only
+one AWS services monitor: if `deploy.sh` finds none, it says so, and
+`./deploy.sh CreateAnomalyMonitor=true` creates one.
 
 ## Test it
 
@@ -92,7 +90,7 @@ the lab's resources as *lab-tagged*.
 
 | Situation | Do this |
 | --- | --- |
-| A lab will run past 05:00 ET | Pause deletion: re-run the deploy command with `DeletionState=DISABLED` (other parameters keep their values). Set it back to `ENABLED` after clean-up |
+| A lab will run past 05:00 ET | Pause deletion: `./deploy.sh DeletionState=DISABLED`. After clean-up: `./deploy.sh DeletionState=ENABLED` |
 | Keep one instance running overnight | Tag it `keep-running=true` |
 | Something was deleted overnight | Run `tfp -destroy` + `tfa` in that lab; Terraform skips what's already gone. Console runbooks recreate the rest |
 | A deletion failed (email says FAILED) | Usually a dependency or a missing tag; fix by hand, the next night retries |
@@ -100,7 +98,9 @@ the lab's resources as *lab-tagged*.
 
 ## Update and remove
 
-Update: edit the template, re-run the deploy command. Remove:
+Update: edit the template, run `./deploy.sh` again. Parameters you don't pass
+keep their current values (so after `DeletionState=DISABLED`, pass
+`DeletionState=ENABLED` explicitly to turn deletion back on). Remove:
 
 ```bash
 aws cloudformation delete-stack --profile admin --region us-east-1 --stack-name lab-cost-guardrails
