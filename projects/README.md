@@ -1,7 +1,7 @@
 # Projects
 
 One folder per hands-on project. Learning projects built in separate repos are
-summarised here and linked ([ADR 0006](../adr/0006-learning-repos-private.md)).
+summarized here and linked ([ADR 0006](../adr/0006-learning-repos-private.md)).
 
 | Folder | What it is | Phase | Status |
 | --- | --- | --- | --- |

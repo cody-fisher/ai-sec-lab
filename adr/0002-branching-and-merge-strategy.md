@@ -37,7 +37,7 @@ Repository settings that go with this:
 
 ## Alternatives considered
 
-- **Commit straight to `master`:** fastest, but the history becomes noisy work-in-progress and I don't practise the PR workflow.
+- **Commit straight to `master`:** fastest, but the history becomes noisy work-in-progress and I don't practice the PR workflow.
 - **Merge commits (no squash):** keeps every branch commit on `master`. That's useful when individual commits matter, but in a notes-heavy repo they mostly read like "fix typo".
 - **Rebase-merge:** linear history like squash, but keeps every branch commit, which leads to the same noise.
 - **Branch protection requiring reviews or status checks:** there's no second reviewer, and no CI yet worth gating on.

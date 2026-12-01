@@ -15,7 +15,7 @@ behaves when something breaks.
 The README's principle is "nothing is clicked together by hand". Applied to
 these labs, Terraform would build the exam subject too, and I'd learn the
 resource arguments instead of the service. Exams ask about console options,
-defaults and behaviour, which you only see by building it.
+defaults and behavior, which you only see by building it.
 
 The labs also run in my own paid account, so a forgotten Transit Gateway or
 VPN bills every hour, and the account's guardrails (ADR 0007) limit what
