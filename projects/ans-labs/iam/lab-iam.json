@@ -1,0 +1,25 @@
+{"Version":"2012-10-17","Statement":[
+ {"Sid":"LabRolesOnly","Effect":"Allow","Action":[
+   "iam:CreateRole","iam:DeleteRole","iam:GetRole","iam:TagRole","iam:UntagRole",
+   "iam:ListRolePolicies","iam:ListAttachedRolePolicies","iam:ListInstanceProfilesForRole",
+   "iam:UpdateAssumeRolePolicy"],
+  "Resource":"arn:aws:iam::*:role/ans-lab/*"},
+ {"Sid":"AttachOnlyTheseManagedPolicies","Effect":"Allow",
+  "Action":["iam:AttachRolePolicy","iam:DetachRolePolicy"],
+  "Resource":"arn:aws:iam::*:role/ans-lab/*",
+  "Condition":{"ArnEquals":{"iam:PolicyARN":[
+    "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"]}}},
+ {"Sid":"PassLabRolesToEC2","Effect":"Allow","Action":"iam:PassRole",
+  "Resource":"arn:aws:iam::*:role/ans-lab/*",
+  "Condition":{"StringEquals":{"iam:PassedToService":"ec2.amazonaws.com"}}},
+ {"Sid":"LabInstanceProfiles","Effect":"Allow","Action":[
+   "iam:CreateInstanceProfile","iam:DeleteInstanceProfile","iam:GetInstanceProfile",
+   "iam:AddRoleToInstanceProfile","iam:RemoveRoleFromInstanceProfile","iam:TagInstanceProfile"],
+  "Resource":"arn:aws:iam::*:instance-profile/ans-lab/*"},
+ {"Sid":"TwoRegionsOnly","Effect":"Deny","NotAction":[
+   "iam:*","sts:*","cloudfront:*","route53:*","globalaccelerator:*",
+   "wafv2:*","budgets:*","ce:*","support:*","health:*"],
+  "Resource":"*",
+  "Condition":{"StringNotEquals":{"aws:RequestedRegion":["us-east-1","us-west-2"]}}}
+]}
