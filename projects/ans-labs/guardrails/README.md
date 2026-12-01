@@ -39,21 +39,30 @@ aws cloudformation deploy --profile admin --region us-east-1 \
   --stack-name lab-cost-guardrails \
   --template-file cost-guardrails.yaml \
   --capabilities CAPABILITY_IAM \
-  --parameter-overrides NotificationEmail=<your email>
+  --parameter-overrides NotificationEmail=<ops address> \
+    AnomalyEmail=<billing address> \
+    ExistingAnomalyMonitorArn=<Default-Services-Monitor ARN>
 ```
 
-Then click **Confirm subscription** in the email from AWS Notifications.
-Nothing is emailed until you do.
+Then click **Confirm subscription** in the email from AWS Notifications (sent
+to the ops address). The reports go nowhere until you do.
 
-Optional: Cost Anomaly Detection (daily email for spend spikes of $1 or
-more). An account can have only one AWS services monitor, so check *Billing →
-Cost Anomaly Detection* first:
+**Two addresses:** `NotificationEmail` gets the operational mail (what's still
+running, what was deleted); `AnomalyEmail` gets spend alerts. Leave
+`AnomalyEmail` out to send both to one address.
 
-| What you find | Add to the overrides |
+**Cost Anomaly Detection** (daily email when an anomaly's impact reaches
+`AnomalyThresholdUSD`, default $3, about one forgotten lab day). An account
+can have only one AWS services monitor, so check *Billing → Cost Anomaly
+Detection* first:
+
+| What you find | Overrides |
 | --- | --- |
 | No services monitor | `CreateAnomalyMonitor=true` |
-| AWS's `Default-Services-Monitor` **with** an alert subscription that emails you | Nothing; you're covered |
-| `Default-Services-Monitor` with **no** alert subscription | `ExistingAnomalyMonitorArn=<its ARN>` (on the monitor's details page) |
+| AWS's `Default-Services-Monitor` (its own subscription is usually $100 and 40%, too high for a lab account) | `ExistingAnomalyMonitorArn=<its ARN>`: adds a second, low-threshold subscription and leaves AWS's alone |
+| You don't want anomaly email from this stack | Neither |
+
+The monitor's ARN is on its details page in the console.
 
 ## Test it
 
