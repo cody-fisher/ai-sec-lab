@@ -1,102 +1,122 @@
 # Lab 2 experiments (steps 5–10)
 
-Run on the router in an SSM session as root (`sudo -i`). `render-router.sh`
-prints the values used below at the end:
+Run on the router in an SSM session as root (`sudo -i`). Each step says what
+it proves, what to run and what to expect. "Measured" values are from the
+2026-12-01 run.
+
+## Setup (once per SSM session)
+
+`render-router.sh` prints `T1_AWS`, `T2_AWS` and `SRC` at the end; `DST` is
+`terraform output -raw cloud_instance_private_ip`.
 
 ```bash
-T1_AWS=169.254.x.1   # tunnel 1 BGP neighbor (vti1)
-T2_AWS=169.254.y.1   # tunnel 2 BGP neighbor (vti2)
+T1_AWS=169.254.x.1   # tunnel 1 AWS inside IP / BGP neighbor (vti1)
+T2_AWS=169.254.y.1   # tunnel 2 AWS inside IP / BGP neighbor (vti2)
 SRC=172.16.1.x       # router private IP
-DST=10.0.1.x         # terraform output cloud_instance_private_ip
+DST=10.0.1.x         # cloud ping target
+
+# Reply counters per VTI: iptables rules with no target only count. Reset by
+# re-creating them (`iptables -Z` fails with iptables-nft 1.8.10).
+ctr_reset() { for v in vti1 vti2; do
+  iptables -D INPUT -i $v -p icmp --icmp-type echo-reply 2>/dev/null
+  iptables -I INPUT -i $v -p icmp --icmp-type echo-reply; done; }
+ctr_show() { iptables -L INPUT -n -v | grep vti; }   # -n prints "icmptype 0", so grep vti
+# 8 flows: 8 extra sources x 3 pings = 24 replies
+flows() { for i in $(seq 1 8); do ping -c 3 -q -I 172.16.200.$i $DST >/dev/null; done; }
 ```
 
-In `vtysh`, type the IPs in yourself; it doesn't expand shell variables.
-To undo everything and get back to the baseline, re-run `/root/render-router.sh`.
-
-How to tell which tunnel AWS uses: the **TGW route table only shows the VPN
-attachment, not the tunnel**. The tunnel shows on the router: echo *replies*
-come back from AWS, so watch them per VTI in a second SSM session:
+Once per router (they survive new sessions): the 8 extra source addresses,
+inside 172.16.0.0/16 so the cloud SG and the TGW route cover them.
 
 ```bash
-tcpdump -ni vti1 -c 5 icmp &  tcpdump -ni vti2 -c 5 icmp &
-ping -c 5 -I $SRC $DST
+for i in $(seq 1 8); do ip addr add 172.16.200.$i/32 dev lo; done
 ```
 
-Always give tcpdump `-c` (and an `icmp` filter: BGP keepalives never stop).
-Ubuntu's AppArmor profile for tcpdump blocks `kill`, `pkill` and `timeout`,
-even as root; `-c` makes it exit by itself. Stuck with one anyway: `fg` then
-Ctrl+C, or `apparmor_parser -R /etc/apparmor.d/usr.bin.tcpdump && pkill tcpdump`.
+Save the block above as `/root/lab-helpers.sh` and `source` it in each new
+session.
 
-Also useful: VPC console → Site-to-Site VPN → your VPN → **Tunnel details**
-(status and the BGP route count per tunnel).
+**Which tunnel does AWS use?** The TGW route table shows the VPN *attachment*,
+never the tunnel. Echo *replies* come from AWS, so count them per VTI:
+`ctr_reset; flows; ctr_show`. For a single flow or per-source detail, use
+`tcpdump -ni any -c 24 'icmp[icmptype] = icmp-echoreply'` (always with `-c`:
+BGP keepalives never stop). VPN console → **Tunnel details** shows each
+tunnel's status and BGP route count.
+
+Notes for the commands below:
+
+- `vtysh` doesn't expand shell variables; type the IPs in.
+- `ipsec up/down` return before the tunnel is up. Check with
+  `ipsec statusall | cat`, and after a tunnel comes back, `clear ip bgp <T_AWS>`
+  so FRR reconnects now instead of in up to 120 s.
+- Back to baseline at any time: re-run `/root/render-router.sh`.
 
 ---
 
 ## Step 5: baseline
 
+**Goal:** both tunnels and BGP sessions up; the TGW learns 172.16.0.0/16 by
+propagation.
+
 ```bash
-vtysh -c 'show ip bgp summary'          # both neighbors Established, PfxRcd >= 1, PfxSnt 1
+vtysh -c 'show ip bgp summary'      # 2 neighbors, PfxRcd 1, PfxSnt 1
 vtysh -c "show ip bgp neighbors $T1_AWS advertised-routes"   # only 172.16.0.0/16 (ONPREM-OUT)
-vtysh -c 'show ip route 10.0.0.0/16'    # 2 nexthops (vti1, vti2) if AWS sends equal paths
+ip route show 10.0.0.0/16           # 2 next hops: vti1, vti2
 ping -c 5 -I $SRC $DST
+ctr_reset; flows; ctr_show          # ECMP off: all 24 on one VTI
 ```
 
-TGW route table: `172.16.0.0/16`, type **propagated**, attachment = the VPN.
+Expect: TGW route table `172.16.0.0/16`, **Propagated**, VPN attachment.
 
 ## Step 6: failover and ECMP
 
-**Failover timing.** Two ways to take tunnel 1 down; they measure different things:
+**Goal:** measure how long traffic takes to move when a tunnel dies, cleanly
+and silently; then see ECMP spread flows across both tunnels.
+
+First find the **active** tunnel (`ctr_reset; flows; ctr_show`) and break that
+one. Breaking the idle tunnel shows nothing: the TGW doesn't fail back after a
+failover, so the active tunnel isn't always tunnel 1.
+
+Second session, keep running through each test:
 
 ```bash
-# A) Clean: IKE delete -> updown removes vti1 -> BGP drops at once.
-ping -D -O -i 0.2 -I $SRC $DST    # second session; -D = timestamps, -O = prints "no answer yet" for each lost reply
-ipsec down Tunnel1
-# ...count lost replies, then:
-ipsec up Tunnel1
-
-# B) Realistic: the path just dies. Nothing tells BGP; the hold timer (30 s) decides.
-TUNNEL1_OUTSIDE_IP=$(awk '/^conn Tunnel1/{f=1} f&&/right=/{sub(/.*=/,"");print;exit}' /etc/ipsec.conf)
-iptables -I OUTPUT -d $TUNNEL1_OUTSIDE_IP -j DROP
-# ...time the gap, then:
-iptables -D OUTPUT -d $TUNNEL1_OUTSIDE_IP -j DROP
+ping -D -O -i 0.2 -I $SRC $DST   # -D timestamps; -O prints "no answer yet" per lost reply
 ```
 
-Expected: the router side switches at once in both cases, but the return path
-waits for AWS. Measured in A (2026-12-01): AWS logged the IKE DELETE at once yet
-kept the BGP session until its 30 s hold timer expired, then the TGW took ~20 s
-more to move to tunnel 2: **~50 s total**. B should be similar or a bit longer.
-The tunnel logs (`/ans-labs/lab2-vpn/vpn-tunnels`, IKE and BGP streams per
-tunnel) show each stage. A static VPN has no BGP; it fails over on tunnel/DPD
-state instead.
+**6a, clean:** `ipsec down Tunnel1` (or Tunnel2). Restore with `ipsec up`, then
+`vtysh -c 'clear ip bgp <T_AWS>'`.
 
-**ECMP.** TGW console → Modify transit gateway → **VPN ECMP support**. ECMP
-hashes flows, and one ping is one flow, so make several by pinging from extra
-source addresses (all inside 172.16.0.0/16, so the cloud SG and route allow them):
-
-Count echo replies per VTI with iptables rules that have no target (they only
-count). `iptables -Z` fails on Ubuntu 24.04 (iptables-nft 1.8.10,
-`RULE_REPLACE failed`), so reset by re-creating the rules:
+**6b, the path dies:** nothing tells BGP; timers decide.
 
 ```bash
-ctr_reset() { for v in vti1 vti2; do
-  iptables -D INPUT -i $v -p icmp --icmp-type echo-reply 2>/dev/null
-  iptables -I INPUT -i $v -p icmp --icmp-type echo-reply; done; }
-ctr_show() { iptables -L INPUT -n -v | grep vti; }   # -n prints "icmptype 0", so grep vti
-flows() { for i in $(seq 1 8); do ping -c 3 -q -I 172.16.200.$i $DST >/dev/null; done; }
-
-for i in $(seq 1 8); do ip addr add 172.16.200.$i/32 dev lo; done
-ctr_reset; flows; ctr_show
-# ECMP off: 24 on one VTI. ECMP on: split in multiples of 3 (measured: 9 / 15)
+T=<active tunnel outside IP>     # from: grep right= /etc/ipsec.conf
+iptables -I OUTPUT -d $T -j DROP
+# ...replies back on the other tunnel for a few seconds, then:
+iptables -D OUTPUT -d $T -j DROP
 ```
 
-Keep the addresses and counters for steps 7–8. Clean up after step 8:
+Restore: `ipsec down TunnelN; ipsec up TunnelN`, `clear ip bgp <T_AWS>`, until
+both neighbors show `1` again. After a silent failure AWS can take a minute or
+two to accept the new IKE_SA.
 
-```bash
-for i in $(seq 1 8); do ip addr del 172.16.200.$i/32 dev lo; done
-for v in vti1 vti2; do iptables -D INPUT -i $v -p icmp --icmp-type echo-reply; done
-```
+Expect: the router switches at once; the return path waits for AWS.
+
+- Measured 6a: **50.1 s**. AWS logged the IKE DELETE at once but kept BGP until
+  its 30 s hold timer expired, then the TGW took ~20 s more.
+- Measured 6b: **≈ 26 s** (silent drop on the active tunnel).
+- The tunnel logs (`/ans-labs/lab2-vpn/vpn-tunnels`, IKE and BGP streams per
+  tunnel) show each stage. Copy what you want before `terraform destroy`.
+
+**6c, ECMP:** run `ctr_reset; flows; ctr_show` with ECMP off, then TGW console
+→ Modify transit gateway → **VPN ECMP support** on, wait for *Available*, run
+it again.
+
+Expect: off, 24 on one VTI; on, split in multiples of 3 (one source = one flow
+= one tunnel). Measured: 24/0, then 9/15. Leave ECMP on for steps 7–8.
 
 ## Step 7: longer prefixes (tunnel 1 only)
+
+**Goal:** a more specific prefix on one tunnel pulls all return traffic onto
+it, even with ECMP on.
 
 ```text
 vtysh
@@ -117,20 +137,24 @@ router bgp 65000
   neighbor <T2_AWS> route-map T2-OUT out
  exit-address-family
 end
-clear bgp ipv4 unicast <T2_AWS> soft out
+clear ip bgp * soft out
 show ip bgp neighbors <T1_AWS> advertised-routes
 show ip bgp neighbors <T2_AWS> advertised-routes
 ```
 
-Look for:
+The blackhole routes put the /17s in the RIB so `network` can advertise them;
+the real /24 and the `lo` addresses are more specific. `ONPREM-OUT` (`le 24`)
+already lets the /17s through.
 
-- advertised-routes: T1 has /16 + both /17s; T2 has only the /16.
-- TGW route table: the two /17s appear (propagated) next to the /16.
-- Counters (`ctr_reset; flows; ctr_show`): all 24 replies on **vti1 only**,
-  even with ECMP on. The 8 sources (172.16.200.x) fall in 172.16.128.0/17, so
-  they test the second /17. Longest prefix beats everything else.
+Expect:
 
-Remove:
+- advertised-routes: T1 has the /16 + both /17s; T2 has only the /16.
+- TGW route table: the two /17s appear (Propagated, VPN attachment) next to the
+  /16.
+- `ctr_reset; flows; ctr_show`: all 24 on **vti1**, ECMP on. The 8 sources fall
+  in 172.16.128.0/17. Longest prefix wins before ECMP or AS_PATH. Measured: 24/0.
+
+Remove (then `flows` should split again):
 
 ```text
 vtysh
@@ -147,12 +171,13 @@ no ip prefix-list SLASH17
 no ip route 172.16.0.0/17 blackhole
 no ip route 172.16.128.0/17 blackhole
 end
-clear bgp ipv4 unicast * soft out
+clear ip bgp * soft out
 ```
 
-Check the /17s are gone from the TGW route table before step 8.
-
 ## Step 8: AS_PATH prepend on tunnel 2
+
+**Goal:** the same prefix with a longer AS_PATH makes AWS prefer the other
+tunnel, and unequal paths stop ECMP.
 
 ```text
 vtysh
@@ -165,14 +190,17 @@ router bgp 65000
   neighbor <T2_AWS> route-map PREPEND out
  exit-address-family
 end
-clear bgp * soft out
-show ip bgp neighbors <T2_AWS> advertised-routes    # Path: 65000 65000 65000
+clear ip bgp * soft out
+show ip bgp neighbors <T2_AWS> advertised-routes    # Path: 65000 65000 i
 ```
 
-Look for: ECMP still on, run the multi-source ping loop from step 6 again;
-replies arrive on **vti1 only**. ECMP only spreads over equal-cost paths, and a
-longer AS_PATH isn't equal. The TGW route table looks the same as before (one
-/16, VPN attachment), which is why tcpdump is the proof.
+Expect:
+
+- T2 advertises `65000 65000 i`; AWS receives `65000 65000 65000` (FRR adds
+  its own AS on send). T1 stays `i` (AWS sees `65000`).
+- TGW route table: unchanged, one /16 → VPN attachment. AS_PATH isn't shown.
+- `ctr_reset; flows; ctr_show` (after 10–20 s): all 24 on **vti1**, ECMP on.
+  Measured: 24/0.
 
 Remove:
 
@@ -186,41 +214,61 @@ router bgp 65000
 exit
 no route-map PREPEND
 end
-clear bgp * soft out
+clear ip bgp * soft out
 ```
 
-## Step 9: static beats propagated (console only)
+## Step 9: static beats propagated (console)
+
+**Goal:** a static TGW route overrides a propagated one for the same prefix,
+even a blackhole, while BGP stays up.
 
 1. TGW route table → Create static route: `172.16.0.0/16`, **Blackhole**.
-2. Route table now shows the static blackhole as active for the /16. The
-   propagated /16 from the VPN is no longer used for that prefix.
-3. `ping -I $SRC $DST` fails, although BGP is still Established and the
-   VPN still propagates the route.
-4. Delete the static route; ping works again.
+2. The table now shows only the static route (type Static, state Blackhole).
+   The console **hides** the propagated /16 while it's overridden; Tunnel
+   details still show 1 BGP route per tunnel.
+3. `ctr_reset; flows; ctr_show` → 0/0; `ping -I $SRC $DST` fails;
+   `show ip bgp summary` still shows both sessions up. Requests reach the
+   cloud; the TGW drops the replies.
+4. Delete the static route. The propagated /16 reappears; the first flow or
+   two can still be lost while it does.
 
-Note: this applies to the **same** prefix. A propagated *longer* prefix would
-still win over a static /16 (longest prefix is checked first).
+This applies to the **same** prefix. A propagated *longer* prefix would still
+win over a static /16 (longest prefix is checked first).
 
 ## Step 10: static VPN, AWS picks the tunnel
 
-Console: create a **new** VPN attachment on the TGW, same customer gateway,
-routing **Static** (you can't change an existing VPN's routing type). Delete
-the dynamic one once the new one exists to stop paying for both. TGW route
-table: static route `172.16.0.0/16` → the new VPN attachment.
+**Goal:** without BGP, AWS chooses the active tunnel and you can't steer it;
+only a tunnel failure moves traffic.
+
+Console (an existing VPN's routing type can't be changed):
+
+1. New VPN `lab2-vpn-static`: same TGW and customer gateway, routing
+   **Static**, tunnel activity log on (no BGP log). Tag its attachment
+   `lab2-tgw-attach-vpn-static`. Download its config (Generic, ikev2).
+2. Delete `lab2-vpn-bgp` so you don't pay for two VPNs.
+3. TGW route table → static route `172.16.0.0/16` → `lab2-tgw-attach-vpn-static`.
 
 Router:
 
 ```bash
-# Download the new VPN's config (Generic, IKEv2), then edit /root/vpn.env:
-#   VPN_MODE=static, new TUNNEL1_/TUNNEL2_ outside IPs, PSKs, inside CIDRs
-/root/render-router.sh          # stops FRR, builds vti1/vti2,
+umask 077; nano /root/vpn.env   # VPN_MODE=static + the new outside IPs, PSKs, inside CIDRs
+/root/render-router.sh          # stops FRR; vti1/vti2 with the new addresses;
                                 # 10.0.0.0/16 via vti1 (metric 100) and vti2 (metric 200)
-ip route show 10.0.0.0/16
-ping -I $SRC $DST               # with tcpdump on both VTIs
+ipsec statusall | cat           # 2 up, new outside IPs
+ctr_reset; flows; ctr_show      # all 24 on whichever VTI AWS chose
 ```
 
-Look for: the router *sends* on vti1 (lower metric), but replies come back on
-whichever tunnel **AWS** chose. It can be vti2, and you can't influence it (no
-BGP, so no prefixes and no AS_PATH). Force it: `ipsec down Tunnel1` or
-`Tunnel2` (whichever carries replies) and watch them move to the other tunnel.
-`ipsec up` it again afterwards.
+Then fail over: with the `ping -D -O` running, `ipsec down` the tunnel that
+carries the replies, wait for them to return, then `ctr_reset; flows; ctr_show`
+(now the other VTI). `ipsec up` it again and check once more.
+
+Expect: the router sends on vti1 (lower metric) whatever AWS does; replies use
+the tunnel AWS picked. Measured: AWS used vti1; failover **46.0 s** after the
+IKE DELETE (AWS deleted the IKE_SA within 0.1 s; the rest was the TGW route
+change, with no BGP involved); after `ipsec up`, replies **stayed** on the
+other tunnel (no failback), so traffic ran asymmetric and still worked.
+
+## After step 10
+
+Clean-up is [cleanup.md](cleanup.md). The router is destroyed with the rest,
+so the `lo` addresses and counter rules don't need removing.

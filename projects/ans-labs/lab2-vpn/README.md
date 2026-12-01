@@ -77,9 +77,26 @@ Ready when `/root/bootstrap-done` exists.
 
 ## 3. Console (step 3, you)
 
-TGW (default association + propagation on, note the VPN ECMP setting) →
-VPC attachment to `cloud` → route in `cloud_route_table_id` → customer gateway
-→ VPN attachment, **dynamic**. Wait for the VPN to leave *pending*.
+In this order, us-east-1. Tag every resource `Project=ans-labs`, `Lab=lab2-vpn`,
+`Owner=cody`, `DeleteBy=same-day`, `ManagedBy=console` (the console suggests
+the first four from the Terraform resources).
+
+| Resource | Name | Settings |
+| --- | --- | --- |
+| Transit gateway | `lab2-tgw` | Amazon side ASN 64512 (private, fixed after create, ≠ CGW ASN); DNS support on; **VPN ECMP support off** (turned on in step 6); default route table association + propagation on; the rest off/blank. Description: what it connects |
+| TGW default route table (auto-created) | `lab2-tgw-rt-default` | Tag it once the TGW is Available; every step reads this table |
+| VPC attachment | `lab2-tgw-attach-cloud` | VPC `cloud_vpc_id`, subnet `cloud_subnet_id` only, appliance mode off |
+| Route in `cloud_route_table_id` | (none) | `172.16.0.0/16` → the TGW (once the attachment is Available) |
+| Customer gateway | `lab2-cgw-onprem-router` | BGP ASN 65000, IP `router_eip`, no certificate; Device: `strongSwan + FRR on lab2-onprem-router` |
+| VPN connection | `lab2-vpn-bgp` | Target Transit gateway; routing **Dynamic**; PSK storage Standard; tunnel bandwidth Standard; acceleration off; CIDRs, outside IP type and tunnel options default; **per tunnel: activity log + BGP log on, json, `vpn_tunnel_log_group`** (set now: changing tunnel options later restarts the tunnel) |
+| VPN's TGW attachment (auto-created) | `lab2-tgw-attach-vpn-bgp` | Tag it while the VPN is pending |
+
+Step 10 repeats the VPN with routing **Static** (`lab2-vpn-static`,
+`lab2-tgw-attach-vpn-static`, BGP log off) and a TGW static route instead of
+propagation; see [experiments.md](experiments.md).
+
+Wait for the VPN to show *Available* (5–10 minutes). Its tunnels stay *Down*
+until the router is configured.
 
 Download the config: VPN → **Download configuration** → vendor *Generic*,
 platform *Generic*, software *Vendor agnostic*, IKE version *ikev2* (the
@@ -102,7 +119,7 @@ in a `terraform.tfvars` and apply again. That narrows the router's UDP 500/4500 
 ## 4. Router (step 4)
 
 ```bash
-aws ssm start-session --target $(terraform output -raw router_instance_id)
+AWS_PROFILE=ans-lab aws ssm start-session --target "$(terraform output -raw router_instance_id)"   # needs session-manager-plugin
 sudo -i
 test -f /root/bootstrap-done && echo ready
 umask 077; nano /root/vpn.env      # paste vpn.env.example, fill in from the downloaded config
@@ -119,6 +136,11 @@ ignored on purpose, so paste the new version over SSM, or run
 customer gateway and VPN must be rebuilt).
 
 ## Troubleshooting
+
+Routers built after 2026-12-01 have Ubuntu's AppArmor profiles for charon,
+stroke and tcpdump disabled at bootstrap (lab only, see
+`router/user-data.yaml.tftpl`), which removes the AppArmor items below. They
+stay here for a router built from an older copy.
 
 - **Tunnels not INSTALLED**: `journalctl -u strongswan-starter -n 50`. Common
   causes: PSK typo, wrong outside IP, the proposals don't match (the tunnel

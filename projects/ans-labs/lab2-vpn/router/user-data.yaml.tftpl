@@ -18,6 +18,13 @@ runcmd:
   - sysctl --system
   # Retry: the EIP replaces the launch-time public IP shortly after boot.
   - [bash, -c, "for i in $(seq 1 10); do apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y strongswan strongswan-starter frr iptables tcpdump traceroute && exit 0; sleep 15; done; exit 1"]
+  # Lab-only: disable Ubuntu's AppArmor profiles for charon, stroke and tcpdump.
+  # Seen in the 2026-12-01 run: they block signals from a root shell (can't stop
+  # tcpdump; `ipsec restart` leaves the old charon running) and stroke can't
+  # write to the SSM terminal (every `ipsec` command prints nothing). Removing a
+  # profile also unconfines processes already running under it. The router is
+  # destroyed the same day; don't copy this to a real VPN gateway.
+  - [bash, -c, "for p in usr.lib.ipsec.charon usr.lib.ipsec.stroke usr.bin.tcpdump; do f=/etc/apparmor.d/$p; [ -f $f ] || continue; ln -sf $f /etc/apparmor.d/disable/$p; apparmor_parser -R $f || true; done"]
   - sed -i 's/^bgpd=no/bgpd=yes/' /etc/frr/daemons
   - systemctl restart frr
   - touch /root/bootstrap-done
