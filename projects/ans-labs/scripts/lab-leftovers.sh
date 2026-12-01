@@ -10,17 +10,22 @@
 # Usage (your own shell; read-only calls, no changes):
 #   AWS_PROFILE=ans-lab projects/ans-labs/scripts/lab-leftovers.sh
 #
-# Exit: 0 nothing found, 1 leftovers found, 2 some checks failed (see "??").
-# The tagging API can still list resources for a while after deletion.
+# Exit: 0 nothing found, 1 leftovers found, 2 some checks failed (see "??"),
+#       3 only the tagging API lists something.
+# The per-type checks skip deleted/deleting/terminated resources. The tagging
+# API doesn't filter by state and keeps listing deleted resources for a while
+# (often up to an hour), so a tag-only hit right after clean-up is usually
+# stale: confirm with a describe call or run this again later.
 set -uo pipefail
 
 REGIONS=(us-east-1 us-west-2)
-found=0 errors=0
+found=0 errors=0 tagged=0
 
 command -v aws >/dev/null || { echo "lab-leftovers: aws CLI not found" >&2; exit 2; }
 
 check() {   # check <label> <aws args...>   (text output, one row per resource)
-  local label=$1 out
+            # A hit sets $found, or the variable named by CHECK_VAR.
+  local label=$1 out hit=${CHECK_VAR:-found}
   shift
   if ! out=$(aws "$@" --output text 2>&1); then
     echo "?? $label: ${out%%$'\n'*}"
@@ -29,7 +34,7 @@ check() {   # check <label> <aws args...>   (text output, one row per resource)
   fi
   out=$(grep -v -e '^None$' -e '^[[:space:]]*$' <<<"$out" || true)
   [[ -z $out ]] && return
-  found=1
+  printf -v "$hit" 1
   echo "== $label"
   column -t -s $'\t' <<<"$out" | sed 's/^/   /'
 }
@@ -66,7 +71,8 @@ for r in "${REGIONS[@]}"; do
     --query 'LoadBalancers[].[LoadBalancerName,Type,State.Code]'
   check "$r non-default VPCs" ec2 describe-vpcs --region "$r" \
     --query 'Vpcs[?IsDefault==`false`].[VpcId,CidrBlock,Tags[?Key==`Name`]|[0].Value]'
-  check "$r anything tagged Project=ans-labs" resourcegroupstaggingapi get-resources --region "$r" \
+  CHECK_VAR=tagged check "$r anything tagged Project=ans-labs (tagging API; can include recently deleted)" \
+    resourcegroupstaggingapi get-resources --region "$r" \
     --tag-filters Key=Project,Values=ans-labs --query 'ResourceTagMappingList[].[ResourceARN]'
   echo
 done
@@ -86,5 +92,11 @@ if (( found )); then
 elif (( errors )); then
   echo "Nothing found, but some checks failed (??), so this isn't a full all-clear."
   exit 2
+elif (( tagged )); then
+  echo "Per-type checks are clean; only the tagging API lists resources. If you just"
+  echo "deleted them, that's its lag: confirm one with a describe call, or run this"
+  echo "again in an hour. Anything still listed then is a real leftover of a type"
+  echo "not checked above."
+  exit 3
 fi
 echo "All clear: nothing from the labs is running in ${REGIONS[*]} or globally."

@@ -18,8 +18,14 @@ attachment, not the tunnel**. The tunnel shows on the router: echo *replies*
 come back from AWS, so watch them per VTI in a second SSM session:
 
 ```bash
-tcpdump -ni vti1 icmp &  tcpdump -ni vti2 icmp
+tcpdump -ni vti1 -c 5 icmp &  tcpdump -ni vti2 -c 5 icmp &
+ping -c 5 -I $SRC $DST
 ```
+
+Always give tcpdump `-c` (and an `icmp` filter: BGP keepalives never stop).
+Ubuntu's AppArmor profile for tcpdump blocks `kill`, `pkill` and `timeout`,
+even as root; `-c` makes it exit by itself. Stuck with one anyway: `fg` then
+Ctrl+C, or `apparmor_parser -R /etc/apparmor.d/usr.bin.tcpdump && pkill tcpdump`.
 
 Also useful: VPC console → Site-to-Site VPN → your VPN → **Tunnel details**
 (status and the BGP route count per tunnel).
@@ -29,7 +35,8 @@ Also useful: VPC console → Site-to-Site VPN → your VPN → **Tunnel details*
 ## Step 5: baseline
 
 ```bash
-vtysh -c 'show ip bgp summary'          # both neighbors Established, PfxRcd >= 1
+vtysh -c 'show ip bgp summary'          # both neighbors Established, PfxRcd >= 1, PfxSnt 1
+vtysh -c "show ip bgp neighbors $T1_AWS advertised-routes"   # only 172.16.0.0/16 (ONPREM-OUT)
 vtysh -c 'show ip route 10.0.0.0/16'    # 2 nexthops (vti1, vti2) if AWS sends equal paths
 ping -c 5 -I $SRC $DST
 ```
@@ -42,7 +49,7 @@ TGW route table: `172.16.0.0/16`, type **propagated**, attachment = the VPN.
 
 ```bash
 # A) Clean: IKE delete -> updown removes vti1 -> BGP drops at once.
-ping -i 0.2 -I $SRC $DST | ts '%.s'    # second session; if ts is missing: apt-get install -y moreutils
+ping -D -O -i 0.2 -I $SRC $DST    # second session; -D = timestamps, -O = prints "no answer yet" for each lost reply
 ipsec down Tunnel1
 # ...count lost replies, then:
 ipsec up Tunnel1
@@ -54,19 +61,39 @@ iptables -I OUTPUT -d $TUNNEL1_OUTSIDE_IP -j DROP
 iptables -D OUTPUT -d $TUNNEL1_OUTSIDE_IP -j DROP
 ```
 
-Expected: A is about a second; B is up to roughly the 30 s hold time (the
-tunnel's own DPD may restart it later). A static VPN has no BGP; it fails over
-on tunnel/DPD state instead.
+Expected: the router side switches at once in both cases, but the return path
+waits for AWS. Measured in A (2026-12-01): AWS logged the IKE DELETE at once yet
+kept the BGP session until its 30 s hold timer expired, then the TGW took ~20 s
+more to move to tunnel 2: **~50 s total**. B should be similar or a bit longer.
+The tunnel logs (`/ans-labs/lab2-vpn/vpn-tunnels`, IKE and BGP streams per
+tunnel) show each stage. A static VPN has no BGP; it fails over on tunnel/DPD
+state instead.
 
 **ECMP.** TGW console → Modify transit gateway → **VPN ECMP support**. ECMP
 hashes flows, and one ping is one flow, so make several by pinging from extra
 source addresses (all inside 172.16.0.0/16, so the cloud SG and route allow them):
 
+Count echo replies per VTI with iptables rules that have no target (they only
+count). `iptables -Z` fails on Ubuntu 24.04 (iptables-nft 1.8.10,
+`RULE_REPLACE failed`), so reset by re-creating the rules:
+
 ```bash
+ctr_reset() { for v in vti1 vti2; do
+  iptables -D INPUT -i $v -p icmp --icmp-type echo-reply 2>/dev/null
+  iptables -I INPUT -i $v -p icmp --icmp-type echo-reply; done; }
+ctr_show() { iptables -L INPUT -n -v | grep vti; }   # -n prints "icmptype 0", so grep vti
+flows() { for i in $(seq 1 8); do ping -c 3 -q -I 172.16.200.$i $DST >/dev/null; done; }
+
 for i in $(seq 1 8); do ip addr add 172.16.200.$i/32 dev lo; done
-for i in $(seq 1 8); do ping -c 3 -I 172.16.200.$i $DST; done
-# watch tcpdump: with ECMP on, replies arrive on both vti1 and vti2; off, only one
+ctr_reset; flows; ctr_show
+# ECMP off: 24 on one VTI. ECMP on: split in multiples of 3 (measured: 9 / 15)
+```
+
+Keep the addresses and counters for steps 7–8. Clean up after step 8:
+
+```bash
 for i in $(seq 1 8); do ip addr del 172.16.200.$i/32 dev lo; done
+for v in vti1 vti2; do iptables -D INPUT -i $v -p icmp --icmp-type echo-reply; done
 ```
 
 ## Step 7: longer prefixes (tunnel 1 only)
@@ -96,10 +123,12 @@ show ip bgp neighbors <T2_AWS> advertised-routes
 ```
 
 Look for:
+
 - advertised-routes: T1 has /16 + both /17s; T2 has only the /16.
 - TGW route table: the two /17s appear (propagated) next to the /16.
-- tcpdump: replies to `$SRC` (in 172.16.0.0/17) arrive on **vti1 only**,
-  even with ECMP on. Longest prefix beats everything else.
+- Counters (`ctr_reset; flows; ctr_show`): all 24 replies on **vti1 only**,
+  even with ECMP on. The 8 sources (172.16.200.x) fall in 172.16.128.0/17, so
+  they test the second /17. Longest prefix beats everything else.
 
 Remove:
 
@@ -182,7 +211,7 @@ table: static route `172.16.0.0/16` → the new VPN attachment.
 Router:
 
 ```bash
-# Download the new VPN's Strongswan config, then edit /root/vpn.env:
+# Download the new VPN's config (Generic, IKEv2), then edit /root/vpn.env:
 #   VPN_MODE=static, new TUNNEL1_/TUNNEL2_ outside IPs, PSKs, inside CIDRs
 /root/render-router.sh          # stops FRR, builds vti1/vti2,
                                 # 10.0.0.0/16 via vti1 (metric 100) and vti2 (metric 200)

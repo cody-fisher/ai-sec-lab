@@ -37,3 +37,8 @@ output "cloud_route_table_id" {
   description = "Console: add 172.16.0.0/16 -> TGW here."
   value       = aws_route_table.cloud_private.id
 }
+
+output "vpn_tunnel_log_group" {
+  description = "Console: VPN wizard, each tunnel's activity log destination."
+  value       = aws_cloudwatch_log_group.vpn_tunnels.name
+}

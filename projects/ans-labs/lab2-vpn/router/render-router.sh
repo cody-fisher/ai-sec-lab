@@ -162,6 +162,11 @@ service integrated-vtysh-config
 ! The connected 172.16.1.0/24 is more specific, so local traffic is unaffected.
 ip route $ONPREM_CIDR blackhole
 !
+! Advertise only on-prem prefixes to AWS. Without this, FRR passes the cloud
+! route learned on one tunnel back to AWS on the other (AWS drops it: its own
+! ASN is in the AS_PATH). "le 24" lets the step 7 /17s through.
+ip prefix-list ONPREM-OUT seq 5 permit $ONPREM_CIDR le 24
+!
 router bgp $LOCAL_ASN
  bgp router-id $PRIVATE_IP
  no bgp ebgp-requires-policy
@@ -174,6 +179,9 @@ router bgp $LOCAL_ASN
  !
  address-family ipv4 unicast
   network $ONPREM_CIDR
+  ! Applies alongside the route-maps added in steps 7-8 (both must permit).
+  neighbor $T1_AWS prefix-list ONPREM-OUT out
+  neighbor $T2_AWS prefix-list ONPREM-OUT out
   maximum-paths 2
  exit-address-family
 exit
@@ -195,8 +203,11 @@ else
 fi
 
 # --- Apply -------------------------------------------------------------------------
+# Through systemd, not `ipsec restart`: that starts starter/charon outside the
+# unit, so `systemctl is-active strongswan-starter` says inactive while the
+# tunnels are up. The `ipsec` commands work either way (stroke socket).
 systemctl enable strongswan-starter >/dev/null 2>&1 || true
-ipsec restart >/dev/null
+systemctl restart strongswan-starter
 [[ $VPN_MODE == bgp ]] && systemctl restart frr
 
 echo "Waiting for both tunnels (up to 60s)..."
@@ -210,7 +221,9 @@ fi
 
 echo
 echo "== ipsec status =="
-ipsec status || true
+# Piped: Ubuntu's AppArmor profile for stroke (behind every `ipsec` command)
+# denies writing to an SSM terminal (/dev/pts/N), so unpiped output vanishes.
+ipsec status | cat || true
 echo
 echo "== VTIs =="
 ip -br addr show type vti || true

@@ -71,6 +71,7 @@ Ready when `/root/bootstrap-done` exists.
 | TGW VPC attachment: VPC, subnet | `cloud_vpc_id`, `cloud_subnet_id` |
 | Route `172.16.0.0/16` → TGW | `cloud_route_table_id` |
 | Customer gateway: IP address (BGP ASN 65000) | `router_eip` |
+| VPN: Tunnel 1 and 2 activity log group | `vpn_tunnel_log_group` |
 | Session Manager to the router | `router_instance_id` |
 | Ping target | `cloud_instance_private_ip` |
 
@@ -80,9 +81,20 @@ TGW (default association + propagation on, note the VPN ECMP setting) →
 VPC attachment to `cloud` → route in `cloud_route_table_id` → customer gateway
 → VPN attachment, **dynamic**. Wait for the VPN to leave *pending*.
 
-Download the config: VPN → **Download configuration** → vendor *Strongswan*,
-IKE version *ikev2*. Save it outside the repo (or name it `*vpn-config*` so the
-parent .gitignore matches it). It contains the PSKs.
+Download the config: VPN → **Download configuration** → vendor *Generic*,
+platform *Generic*, software *Vendor agnostic*, IKE version *ikev2* (the
+Strongswan entry isn't always offered, and only six values are copied by hand
+anyway). Save it outside the repo (or name it `*vpn-config*` so the parent
+.gitignore matches it). It contains the PSKs.
+
+Where the `vpn.env` values are, in each *IPSec Tunnel #n* block:
+
+| `vpn.env` | Generic config |
+| --- | --- |
+| `TUNNELn_PSK` | #1 Internet Key Exchange → Pre-Shared Key |
+| `TUNNELn_OUTSIDE_IP` | #3 Tunnel Interface → Outside IP → Virtual Private Gateway |
+| `TUNNELn_INSIDE_CIDR` | #3 Tunnel Interface → Inside IP → Virtual Private Gateway (with /30) |
+| `AWS_ASN` | #4 BGP → Virtual Private Gateway ASN |
 
 Optional tightening: set `ike_peer_cidrs = ["<t1 outside ip>/32", "<t2 outside ip>/32"]`
 in a `terraform.tfvars` and apply again. That narrows the router's UDP 500/4500 ingress.
@@ -114,11 +126,34 @@ customer gateway and VPN must be rebuilt).
 - **Tunnels up, vti1/vti2 missing**: the updown hook didn't run. Check
   `journalctl -t lab2-updown` and `dmesg | grep DENIED`. If AppArmor blocked
   it: `aa-complain /usr/lib/ipsec/charon` (lab box only), then
-  `ipsec restart`.
+  `systemctl restart strongswan-starter`.
+- **`systemctl is-active strongswan-starter` says inactive, tunnels up**:
+  strongSwan was started with `ipsec restart`/`ipsec start` (outside systemd;
+  routers built before this fix). Harmless; `ipsec status` still works.
 - **VTIs up, BGP not Established**: `ping $T1_AWS` over the VTI; check AWS_ASN
   matches the TGW's Amazon side ASN.
 - **BGP up, ping fails**: missing `172.16.0.0/16 → TGW` route in the cloud
   route table, or pinging without `-I $SRC`.
+- **`ipsec up`/`down`/`status` print nothing**: Ubuntu's AppArmor profile for
+  `stroke` (behind every `ipsec` command) denies writing to the SSM terminal
+  (`dmesg`: `profile="/usr/lib/ipsec/stroke" … name="/dev/pts/N"`). The
+  command still runs. Pipe it: `ipsec status | cat`, `ipsec up Tunnel1 | cat`.
+  After a silent failure (step 6b) AWS may take a minute or two to accept the
+  new IKE_SA.
+- **"charon is already running … skipping daemon start"** after re-running an
+  older `render-router.sh` (it used `ipsec restart`): the old charon outlived
+  the restart and kept the old tunnels. `ipsec stop | cat`, kill the leftover
+  charon, `rm -f /var/run/charon.pid /var/run/starter.charon.pid`, re-run.
+- **Tunnel ESTABLISHED/INSTALLED but BGP `Active`/`Connect`**: FRR's
+  traditional defaults retry every 120 s. `vtysh -c 'clear ip bgp <T_AWS>'`
+  connects now.
+- **Can't stop tcpdump** (`Permission denied`, even as root): Ubuntu's AppArmor
+  profile for tcpdump blocks signals from your shell. `fg` then Ctrl+C, or
+  `apparmor_parser -R /etc/apparmor.d/usr.bin.tcpdump && pkill tcpdump`.
+  Avoid it with `tcpdump -c N` (`timeout` is blocked too).
+- **Commands from a pasted vtysh line fail in bash** ("show: command not
+  found"): `show ...` is FRR syntax. Use `vtysh -c 'show ip bgp summary'` or
+  open `vtysh` first.
 
 ## Cost (us-east-1, approx.)
 
