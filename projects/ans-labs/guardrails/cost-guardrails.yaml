@@ -10,7 +10,21 @@ Parameters:
   NotificationEmail:
     Type: String
     AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
-    Description: Where reports go. Confirm the SNS subscription email after the first deploy.
+    Description: >-
+      Where the nightly reports and deletion results go (an ops address).
+      Confirm the SNS subscription email after the first deploy.
+  AnomalyEmail:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: Where Cost Anomaly Detection emails go (a billing address). Empty = NotificationEmail.
+  AnomalyThresholdUSD:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    Description: >-
+      Email an anomaly when its total impact reaches this many dollars. 3 is
+      about one forgotten lab day.
   ScheduleTimezone:
     Type: String
     Default: America/New_York
@@ -48,9 +62,23 @@ Parameters:
       Create a Cost Anomaly Detection services monitor with a daily email.
       Leave false if the account already has an AWS services monitor (only one
       is allowed); check Billing > Cost Anomaly Detection first.
+  ExistingAnomalyMonitorArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[-a-z]*:ce::[0-9]{12}:anomalymonitor/[-a-zA-Z0-9]+$"
+    ConstraintDescription: Empty, or a Cost Explorer anomaly monitor ARN.
+    Description: >-
+      ARN of an existing monitor (e.g. AWS's Default-Services-Monitor) to
+      attach the daily email to, instead of creating one. Use only if that
+      monitor has no alert subscription yet. Ignored when CreateAnomalyMonitor
+      is true.
 
 Conditions:
   WantAnomalyMonitor: !Equals [!Ref CreateAnomalyMonitor, "true"]
+  HasAnomalyEmail: !Not [!Equals [!Ref AnomalyEmail, ""]]
+  UseExistingMonitor: !And
+    - !Not [!Condition WantAnomalyMonitor]
+    - !Not [!Equals [!Ref ExistingAnomalyMonitorArn, ""]]
 
 Resources:
   # ---------------------------------------------------------------- email ---
@@ -463,8 +491,22 @@ Resources:
       MonitorArnList: [!Ref AnomalyMonitor]
       Subscribers:
         - Type: EMAIL
-          Address: !Ref NotificationEmail
-      ThresholdExpression: '{"Dimensions": {"Key": "ANOMALY_TOTAL_IMPACT_ABSOLUTE", "Values": ["1"], "MatchOptions": ["GREATER_THAN_OR_EQUAL"]}}'
+          Address: !If [HasAnomalyEmail, !Ref AnomalyEmail, !Ref NotificationEmail]
+      ThresholdExpression: !Sub '{"Dimensions": {"Key": "ANOMALY_TOTAL_IMPACT_ABSOLUTE", "Values": ["${AnomalyThresholdUSD}"], "MatchOptions": ["GREATER_THAN_OR_EQUAL"]}}'
+
+  # Same email, attached to a monitor that already exists (AWS's
+  # Default-Services-Monitor), for accounts where creating one would fail.
+  ExistingMonitorSubscription:
+    Type: AWS::CE::AnomalySubscription
+    Condition: UseExistingMonitor
+    Properties:
+      SubscriptionName: lab-services-daily
+      Frequency: DAILY
+      MonitorArnList: [!Ref ExistingAnomalyMonitorArn]
+      Subscribers:
+        - Type: EMAIL
+          Address: !If [HasAnomalyEmail, !Ref AnomalyEmail, !Ref NotificationEmail]
+      ThresholdExpression: !Sub '{"Dimensions": {"Key": "ANOMALY_TOTAL_IMPACT_ABSOLUTE", "Values": ["${AnomalyThresholdUSD}"], "MatchOptions": ["GREATER_THAN_OR_EQUAL"]}}'
 
 Outputs:
   ReportFunctionName:
