@@ -14,6 +14,7 @@ Each file records one decision: the context, what I chose, what else I considere
 | [0008](0008-claude-code-files-local-only.md) | Claude Code files (`CLAUDE.md`, `BRIEF.md`, `.claude/`) stay out of git | Accepted |
 | [0009](0009-certification-labs.md) | Certification labs: Terraform scaffolding, exam subject by hand, same-day teardown | Accepted |
 | [0010](0010-secret-scanning.md) | Secret scanning before every commit (fails closed) and in CI | Accepted |
+| [0011](0011-cost-guardrails.md) | Cost guardrails: nightly report and tagged auto-delete, deployed by admin | Accepted |
 
 ## Template
 
