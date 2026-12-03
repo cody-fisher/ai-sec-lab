@@ -5,7 +5,8 @@
 #
 # Checks us-east-1 and us-west-2 (the lab role's Regions) and the global
 # services the later labs use. Console-built resources (TGW, VPN, customer
-# gateway) carry no Project tag, so it lists those by type as well as by tag.
+# gateway, NAT, peering, IPAM, Flow Logs) may carry no Project tag, so it
+# lists those by type as well as by tag.
 #
 # Usage (your own shell; read-only calls, no changes):
 #   AWS_PROFILE=ans-lab projects/ans-labs/scripts/lab-leftovers.sh
@@ -67,8 +68,22 @@ for r in "${REGIONS[@]}"; do
     --query "VpnGateways[?State!='deleted' && State!='deleting'].[VpnGatewayId,State]"
   check "$r VPC endpoints" ec2 describe-vpc-endpoints --region "$r" \
     --query "VpcEndpoints[?State!='deleted' && State!='deleting'].[VpcEndpointId,VpcEndpointType,ServiceName]"
+  check "$r VPC peering connections" ec2 describe-vpc-peering-connections --region "$r" \
+    --query "VpcPeeringConnections[?!contains(['deleted','deleting','rejected','failed','expired'], Status.Code)].[VpcPeeringConnectionId,Status.Code,RequesterVpcInfo.VpcId,AccepterVpcInfo.VpcId]"
+  check "$r flow logs" ec2 describe-flow-logs --region "$r" \
+    --query 'FlowLogs[].[FlowLogId,ResourceId,LogDestinationType,LogGroupName||LogDestination]'
+  check "$r IPAMs (Advanced tier bills per active IP)" ec2 describe-ipams --region "$r" \
+    --query "Ipams[?!contains(['delete-complete','delete-in-progress'], State)].[IpamId,Tier,State]"
+  check "$r Reachability Analyzer paths" ec2 describe-network-insights-paths --region "$r" \
+    --query 'NetworkInsightsPaths[].[NetworkInsightsPathId,Source,Destination]'
   check "$r load balancers" elbv2 describe-load-balancers --region "$r" \
     --query 'LoadBalancers[].[LoadBalancerName,Type,State.Code]'
+  check "$r target groups" elbv2 describe-target-groups --region "$r" \
+    --query 'TargetGroups[].[TargetGroupName,Protocol,Port]'
+  check "$r WAF web ACLs (regional)" wafv2 list-web-acls --scope REGIONAL --region "$r" \
+    --query 'WebACLs[].[Name,Id]'
+  check "$r Firehose streams" firehose list-delivery-streams --region "$r" \
+    --query 'DeliveryStreamNames[]'
   check "$r non-default VPCs" ec2 describe-vpcs --region "$r" \
     --query 'Vpcs[?IsDefault==`false`].[VpcId,CidrBlock,Tags[?Key==`Name`]|[0].Value]'
   CHECK_VAR=tagged check "$r anything tagged Project=ans-labs (tagging API; can include recently deleted)" \
@@ -84,6 +99,10 @@ check "Global Accelerator accelerators" globalaccelerator list-accelerators --re
   --query 'Accelerators[].[Name,Status,Enabled]'
 check "Route 53 hosted zones" route53 list-hosted-zones \
   --query 'HostedZones[].[Name,Id,Config.PrivateZone]'
+check "WAF web ACLs (CloudFront scope)" wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 \
+  --query 'WebACLs[].[Name,Id]'
+check "S3 buckets from the labs (ans-lab*, aws-waf-logs-*)" s3api list-buckets \
+  --query "Buckets[?starts_with(Name, 'ans-lab') || starts_with(Name, 'aws-waf-logs-')].[Name,CreationDate]"
 echo
 
 if (( found )); then
