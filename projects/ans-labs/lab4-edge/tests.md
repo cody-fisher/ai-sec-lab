@@ -12,7 +12,7 @@ set -a; . ./.env; set +a          # ORIGIN_SECRET (README step 3; .env is gitign
 ALB=lab4-alb-0123456789.us-east-1.elb.amazonaws.com   # EC2 → Load balancers → lab4-alb → DNS name
 CF=d111111abcdef8.cloudfront.net                      # CloudFront → lab4-cf → Distribution domain name
 MYIP=$(curl -s https://checkip.amazonaws.com)
-code() { curl -s -o /dev/null -m 10 -w '%{http_code}\n' "$@"; }   # status code only
+hc() { curl -s -o /dev/null -m 10 -w '%{http_code}\n' "$@"; }   # status code only
 ```
 
 Each response from the web server starts with `instance=lab4-web-N`, so the
@@ -65,11 +65,11 @@ Record what you saw in the notes. If 0 s doesn't cut the stream, note that too.
 3a. Listener rule with the secret header:
 
 ```bash
-code https://$CF/                                                   # 200 (CloudFront adds X-Origin-Verify)
+hc   https://$CF/                                                   # 200 (CloudFront adds X-Origin-Verify)
 curl -s https://$CF/ | grep -E 'instance|via|host'                  # via=... CloudFront, host = the ALB's DNS name
-code http://$ALB/                                                   # 403 "direct access denied" (default action)
-code -H "X-Origin-Verify: $ORIGIN_SECRET" http://$ALB/              # 200: the header is just a shared secret
-code -H "Host: api.shop.example" http://$ALB/                       # 200 (!): the host rule matches before the header rule is needed
+hc   http://$ALB/                                                   # 403 "direct access denied" (default action)
+hc   -H "X-Origin-Verify: $ORIGIN_SECRET" http://$ALB/              # 200: the header is just a shared secret
+hc   -H "Host: api.shop.example" http://$ALB/                       # 200 (!): the host rule matches before the header rule is needed
 ```
 
 The last one is the gap: a listener rule only protects the rules that check
@@ -79,25 +79,25 @@ the header.
 any listener rule):
 
 ```bash
-code -H "Host: api.shop.example" http://$ALB/                       # 403 from WAF now
-code http://$ALB/                                                   # 403
-code https://$CF/                                                   # 200
+hc   -H "Host: api.shop.example" http://$ALB/                       # 403 from WAF now
+hc   http://$ALB/                                                   # 403
+hc   https://$CF/                                                   # 200
 ```
 
 3c. `lock_alb_sg = true` applied:
 
 ```bash
-code http://$ALB/                                                   # 000 after 10 s: SYN dropped by the SG (curl exit 28)
-code -H "X-Origin-Verify: $ORIGIN_SECRET" http://$ALB/              # 000: knowing the secret no longer helps
-code https://$CF/                                                   # 200
+hc   http://$ALB/                                                   # 000 after 10 s: SYN dropped by the SG (curl exit 28)
+hc   -H "X-Origin-Verify: $ORIGIN_SECRET" http://$ALB/              # 000: knowing the secret no longer helps
+hc   https://$CF/                                                   # 200
 ```
 
 ## T4. WAF on CloudFront (step 4)
 
 ```bash
 # Managed common rule set: cross-site scripting in a query string.
-code "https://$CF/?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"           # 403
-code "https://$CF/?q=hello"                                         # 200
+hc   "https://$CF/?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"           # 403
+hc   "https://$CF/?q=hello"                                         # 200
 
 # Rate-based rule (limit 100 per 1-minute window, per IP).
 for i in $(seq 1 300); do curl -s -o /dev/null -w "%{http_code}\n" https://$CF/; done | sort | uniq -c
@@ -117,14 +117,14 @@ done | sort | uniq -c
 The block lifts a few minutes after your rate drops below the limit.
 
 IP set rule `block-my-ip` (the IP set holds `$MYIP/32`): action **Count** →
-`code https://$CF/` is 200 and the sampled requests show the rule matching in
+`hc https://$CF/` is 200 and the sampled requests show the rule matching in
 count mode. Action **Block** → 403. Set it back to **Count** before going on.
 
 Logs:
 
 ```bash
 WAFLOG=aws-waf-logs-lab4-xxxxxx   # the log bucket
-for i in $(seq 1 20); do code https://$CF/ >/dev/null; done
+for i in $(seq 1 20); do hc https://$CF/ >/dev/null; done
 # Direct to S3: files arrive about every 5 minutes, under AWSLogs/<account>/WAFLogs/cloudfront/lab4-cf-acl/...
 AWS_PROFILE=ans-lab aws s3 ls "s3://$WAFLOG/AWSLogs/" --recursive | tail -3
 # Via Firehose (after switching the destination): under firehose/, within the 60 s buffer
@@ -166,8 +166,8 @@ so CloudFront times out rather than failing a handshake). Set it back.
 ```bash
 B=$(terraform output -raw bucket_name)
 KID=K2JCJMDEHXQW5F       # CloudFront → Public keys → lab4-signing-key → ID
-code https://$B.s3.amazonaws.com/private/doc1.txt                   # 403: the bucket is private
-code https://$CF/private/doc1.txt                                   # 403 MissingKey: the behavior needs a signed URL
+hc   https://$B.s3.amazonaws.com/private/doc1.txt                   # 403: the bucket is private
+hc   https://$CF/private/doc1.txt                                   # 403 MissingKey: the behavior needs a signed URL
 
 # Canned policy: only an expiry.
 CANNED=$(AWS_PROFILE=ans-lab aws cloudfront sign \
@@ -192,10 +192,10 @@ LATER=$(AWS_PROFILE=ans-lab aws cloudfront sign \
   --private-key file://keys/private.pem \
   --date-less-than "$(date -u -d '+2 hour' +%Y-%m-%dT%H:%M:%S)" \
   --date-greater-than "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%S)")
-code "$LATER"                                                       # 403 (not valid yet)
+hc   "$LATER"                                                       # 403 (not valid yet)
 
 # A canned URL only covers the exact URL it was signed for.
-code "${CANNED/doc1/doc2}"                                          # 403 (signature doesn't match doc2)
+hc   "${CANNED/doc1/doc2}"                                          # 403 (signature doesn't match doc2)
 ```
 
 `aws cloudfront sign` runs locally (no API call). It's here because it's the
