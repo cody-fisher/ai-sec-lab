@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Related: `notes/01-ollama.md`, ADR 0004 (kind for the local cluster)
+- Security impact: see the security review,
+  `../security-reviews/03-local-model-server.md`
 
 ## Context
 
@@ -83,46 +85,16 @@ Run Ollama natively on Windows and expose it to WSL only:
 - Negative: Windows can recreate broad program rules (for example after
   an Ollama update). The rule list must be checked after updates.
 
-## Threat model
+## Security review
 
-Data flow: WSL script or kind pod, then the WSL virtual switch, then the
-Windows host firewall, then Ollama on port 11434, then the GPU.
+Full review: [`security-reviews/03-local-model-server.md`][review].
 
-Trust boundary: the Windows host firewall. Ollama itself has no
-authentication or authorization behind it.
-
-STRIDE:
-
-- Spoofing: any caller in the allowed range is trusted; no client
-  identity. Accepted for the lab.
-- Tampering: a caller can pull, overwrite or delete models through the
-  API. Mitigation: none in Phase 0; a gateway in Phase 3.
-- Repudiation: Ollama keeps no per-caller audit log. Accepted.
-- Information disclosure: prompts and outputs travel as plain HTTP on
-  the virtual switch. Accepted: the traffic stays on the host.
-- Denial of service: one caller can hold the GPU with long requests.
-  Accepted for a single-user lab.
-- Elevation of privilege: none known; Ollama runs as the user, not
-  as a service account.
-
-Framework mapping: OWASP LLM Top 10 LLM10 (unbounded consumption) for
-the open API, and the network-exposure risk in the OWASP Kubernetes Top
-10 once pods call it.
-
-## Blast radius and rollback
-
-If the firewall scope fails, every device on the home network can use the
-model and the GPU. No credentials or private data live in Ollama, so the
-blast radius is compute and model integrity.
-
-Rollback to loopback only:
-
-```powershell
-[Environment]::SetEnvironmentVariable("OLLAMA_HOST", $null, "User")
-Remove-NetFirewallRule -DisplayName "Ollama from WSL"
-```
-
-Then quit Ollama from the tray and start it again.
+Summary: the Windows host firewall is the only trust boundary, and the
+Ollama API has no authentication behind it. Anything in 172.16.0.0/12
+can use every API action. That is accepted for a single-user lab and
+closed in Phase 3, when agentgateway adds workload identity and an
+endpoint allowlist. The review has the STRIDE table, framework mapping,
+blast radius and rollback.
 
 ## Verification
 
@@ -139,3 +111,5 @@ Then quit Ollama from the tray and start it again.
 - Mirrored mode not yet tested. Revisit after the ANS-C01 exam: if pods
   reach a loopback-only Ollama, supersede this ADR.
 - Pod access not yet tested (`host.docker.internal` or the host IP).
+
+[review]: ../security-reviews/03-local-model-server.md

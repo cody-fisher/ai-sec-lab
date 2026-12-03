@@ -1,8 +1,8 @@
 # Identity fundamentals (identity-labs)
 
-Hands-on work behind the roadmap. Projects built in this repo live in the folders below;
-learning projects built in separate repos are linked from the table
-([ADR 0006](../../adr/0006-learning-repos-private.md)).
+Hands-on work behind the roadmap. Projects built in this repo live in the
+folders below; learning projects built in separate repos are linked from the
+table ([ADR 0006](../../adr/0006-learning-repos-private.md)).
 
 Some linked repos are private while I'm working in them. Each row should make sense
 without opening the link.
@@ -22,10 +22,10 @@ and agent delegation. Built in order; each reuses the one before.
 
 ### 01 · mTLS from scratch
 
-**Why it matters for this roadmap.** Every later phase relies on mTLS: SPIRE issues
-X.509-SVIDs for it (Phase 1), Istio ambient's ztunnel uses it between pods (Phase 3), and
-agentgateway checks identities from it (Phase 3–4). Doing it by hand first means I can
-read those components' errors.
+**Why it matters for this roadmap.** Every later phase relies on mTLS: SPIRE
+issues X.509-SVIDs for it (Phase 1), Istio ambient's ztunnel uses it between
+pods (Phase 3), and agentgateway checks identities from it (Phase 3–4). Doing it
+by hand first means I can read those components' errors.
 
 **What I broke and what happened** (full table in the project README):
 

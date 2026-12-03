@@ -35,8 +35,8 @@
 - `aws login --profile admin` in WSL only; no access keys on disk.
 - Terraform runs as `ans-lab-terraform` (profile `ans-lab`): PowerUserAccess +
   IAM only under `/ans-lab/` + us-east-1/us-west-2 only. Max session 4 h.
-- Verified: `get-caller-identity` shows the assumed role __;
-  `aws iam list-users` denied __.
+- Verified: `get-caller-identity` shows the assumed role \_\_;
+  `aws iam list-users` denied \_\_.
 - Policy files: `projects/ans-labs/iam/`.
 
 ## AI tool access (ADR 0005)

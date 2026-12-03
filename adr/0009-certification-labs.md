@@ -1,8 +1,10 @@
 # 0009. Certification labs: Terraform scaffolding, exam subject by hand
 
-- **Status:** Accepted
-- **Date:** 2026-12-01
-- **Amends:** 0007 (Terraform's AWS profile)
+- Status: Accepted
+- Date: 2026-12-01
+- Related: ADR 0007 (Terraform's AWS profile; amended by this ADR),
+  ADR 0005, ADR 0011, `notes/ans/`
+- Security impact: see `../security-reviews/01-aws-lab-access.md`
 
 ## Context
 
@@ -47,24 +49,52 @@ Terraform may create.
    rules confirmed, cost) and with new commands added to the matching
    `reference/cli/` page.
 
-## Alternatives considered
+## Options considered
 
-- **Everything in Terraform.** Reproducible, but it teaches Terraform
-  arguments instead of the console and the service's defaults, which is what
-  the exam tests.
-- **Everything by hand.** Teaches the console, but rebuilding the
-  scaffolding each time wastes lab hours and invites mistakes.
-- **Remote state (S3).** Useful for shared or long-lived stacks; these labs
-  live for hours, have one user, and a state bucket is one more thing to
-  clean up.
+1. Terraform for the scaffolding, the exam subject by hand, local state,
+   same-day teardown. Chosen. I learn the console and the service defaults
+   without rebuilding scaffolding each time; the cost is console work that
+   isn't reproducible from code.
+2. Everything in Terraform. Rejected: reproducible, but it teaches Terraform
+   arguments instead of the console and the service's defaults, which is
+   what the exam tests.
+3. Everything by hand. Rejected: teaches the console, but rebuilding the
+   scaffolding each time wastes lab hours and invites mistakes.
+4. Remote state (S3). Rejected: useful for shared or long-lived stacks;
+   these labs live for hours, have one user, and a state bucket is one more
+   thing to clean up.
 
 ## Consequences
 
-- The "nothing clicked by hand" principle has an exception, limited to
-  certification labs and linked from the README.
-- Console work isn't reproducible from code; the runbook tables and the
-  notes are the record.
-- Teardown has two halves (console and Terraform), and order matters: a TGW
-  attachment's network interface blocks deleting the VPC Terraform built.
-- Same-day labs keep costs to a few dollars per lab; leaving one running
-  overnight roughly doubles it.
+- Positive: same-day labs keep costs to a few dollars per lab.
+- Negative: the "nothing clicked by hand" principle has an exception,
+  limited to certification labs and linked from the README.
+- Negative: console work isn't reproducible from code; the runbook tables
+  and the notes are the record.
+- Negative: teardown has two halves (console and Terraform), and order
+  matters: a TGW attachment's network interface blocks deleting the VPC
+  Terraform built.
+- Negative: leaving a lab running overnight roughly doubles its cost.
+
+## Security review
+
+Full review:
+[`security-reviews/01-aws-lab-access.md`](../security-reviews/01-aws-lab-access.md).
+
+The trust boundary is Terraform to the AWS account, now through the
+`ans-lab-tf` `credential_process` profile. The biggest accepted risk is
+cost: resources left running in a forgotten lab. Same-day teardown,
+`lab-leftovers.sh` and the nightly guardrails (ADR 0011) are the controls.
+
+## Verification
+
+- `aws sts get-caller-identity --profile ans-lab-tf` shows the
+  `ans-lab-terraform` role.
+- `grep -rn 'backend "' projects/ans-labs/` prints nothing.
+- After each lab, `scripts/lab-leftovers.sh` reports nothing still billing.
+
+## Known gaps and when to revisit
+
+- The exception to "nothing clicked by hand" covers certification labs
+  only. Revisit when: the CKA exam is done and no certification labs
+  remain.

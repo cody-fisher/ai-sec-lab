@@ -7,6 +7,9 @@ It replaces the earlier `lab-auto-stop` stack, which only stopped EC2 in one
 Region. It doesn't replace the clean-up checklist or `lab-leftovers.sh`; it
 catches what they miss.
 
+Security review, including the known gaps:
+[security-reviews/02-cost-guardrails.md](../../../security-reviews/02-cost-guardrails.md).
+
 ## What runs when (US Eastern time)
 
 | Time | Function | What it does |
