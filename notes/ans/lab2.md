@@ -2,25 +2,45 @@
 
 Region: us-east-1 · Times in UTC (the router's clock)
 
-- Session 1: 2026-11-29, `tfa` ≈ 21:35, in step 3 (TGW) ≈ 01:00 on 11-30, ended early ≈ 01:15 (estimate); everything torn down (`lab-leftovers.sh` clean the next day).
-- Session 2: 2026-11-30, `tfa` ≈ 19:38, VPN created ≈ 20:57, router up 21:43, break 22:15 to 01:00 (2026-12-01) with everything left running, step 5 at 01:26, 6a at 01:40, 6b at 02:16, step 10 failover 04:04, destroyed ≈ 04:25
+- Session 1: 2026-11-29, `tfa` ≈ 21:35, in step 3 (TGW) ≈ 01:00 on 11-30, ended
+  early ≈ 01:15 (estimate); everything torn down (`lab-leftovers.sh` clean the
+  next day).
+- Session 2: 2026-11-30, `tfa` ≈ 19:38, VPN created ≈ 20:57, router up 21:43,
+  break 22:15 to 01:00 (2026-12-01) with everything left running, step 5 at
+  01:26, 6a at 01:40, 6b at 02:16, step 10 failover 04:04, destroyed ≈ 04:25
 
 ## What I built
 
-- `cloud` VPC 10.0.0.0/16 (`lab2-cloud`), ping target `lab2-cloud-target` 10.0.1.252, t3.micro AL2023 (Terraform)
-- `onprem` VPC 172.16.0.0/16 (`lab2-onprem`), router `lab2-onprem-router` 172.16.1.179, t3.small Ubuntu 24.04, EIP 52.1.18.209 (Terraform)
-- Log group `/ans-labs/lab2-vpn/vpn-tunnels`, 1-day retention, for tunnel activity + BGP logs (Terraform)
-- TGW `lab2-tgw` `tgw-0e2505e82b4cb41a5`, Amazon side ASN 64512, ECMP at create: off (console)
-- TGW default route table named `lab2-tgw-rt-default` `tgw-rtb-06528006ab1464c83` (console, auto-created)
-- VPC attachment `lab2-tgw-attach-cloud` `tgw-attach-0c902747730b6698a` → `cloud`; route 172.16.0.0/16 → TGW in `lab2-cloud-private` (console)
-- Customer gateway `lab2-cgw-onprem-router` `cgw-0ff83b799f6c0e73d` (ASN 65000, 52.1.18.209) (console)
-- VPN `lab2-vpn-bgp` `vpn-0c270c5abc5228a56` dynamic, VPN attachment `lab2-tgw-attach-vpn-bgp` `tgw-attach-0ac55aac11848c8ea`; later `lab2-vpn-static` `vpn-09f2e0c6ace3ed5e9` static, VPN attachment `lab2-tgw-attach-vpn-static` `tgw-attach-08ac0ad879577fa09` (console)
-- BGP VPN tunnel 1: outside 35.174.152.148, inside 169.254.12.20/30 (AWS .21, me .22, vti1)
-- BGP VPN tunnel 2: outside 100.60.67.81, inside 169.254.54.108/30 (AWS .109, me .110, vti2)
-- Static VPN tunnel 1: outside 35.170.222.118, inside 169.254.225.12/30 (AWS .13, me .14, vti1)
-- Static VPN tunnel 2: outside 52.22.42.120, inside 169.254.30.32/30 (AWS .33, me .34, vti2)
-- Router: strongSwan (route-based, VTIs) + FRR, AS 65000, outbound prefix-list `ONPREM-OUT` (172.16.0.0/16 le 24)
-- All console resources tagged Project=ans-labs, Lab=lab2-vpn, Owner=cody, DeleteBy=same-day, ManagedBy=console
+- `cloud` VPC 10.0.0.0/16 (`lab2-cloud`), ping target `lab2-cloud-target`
+  10.0.1.252, t3.micro AL2023 (Terraform)
+- `onprem` VPC 172.16.0.0/16 (`lab2-onprem`), router `lab2-onprem-router`
+  172.16.1.179, t3.small Ubuntu 24.04, EIP 52.1.18.209 (Terraform)
+- Log group `/ans-labs/lab2-vpn/vpn-tunnels`, 1-day retention, for tunnel
+  activity + BGP logs (Terraform)
+- TGW `lab2-tgw` `tgw-0e2505e82b4cb41a5`, Amazon side ASN 64512, ECMP at create:
+  off (console)
+- TGW default route table named `lab2-tgw-rt-default`
+  `tgw-rtb-06528006ab1464c83` (console, auto-created)
+- VPC attachment `lab2-tgw-attach-cloud` `tgw-attach-0c902747730b6698a` →
+  `cloud`; route 172.16.0.0/16 → TGW in `lab2-cloud-private` (console)
+- Customer gateway `lab2-cgw-onprem-router` `cgw-0ff83b799f6c0e73d` (ASN 65000,
+  52.1.18.209) (console)
+- VPN `lab2-vpn-bgp` `vpn-0c270c5abc5228a56` dynamic, VPN attachment
+  `lab2-tgw-attach-vpn-bgp` `tgw-attach-0ac55aac11848c8ea`; later
+  `lab2-vpn-static` `vpn-09f2e0c6ace3ed5e9` static, VPN attachment
+  `lab2-tgw-attach-vpn-static` `tgw-attach-08ac0ad879577fa09` (console)
+- BGP VPN tunnel 1: outside 35.174.152.148, inside 169.254.12.20/30 (AWS .21, me
+  .22, vti1)
+- BGP VPN tunnel 2: outside 100.60.67.81, inside 169.254.54.108/30 (AWS .109, me
+  .110, vti2)
+- Static VPN tunnel 1: outside 35.170.222.118, inside 169.254.225.12/30 (AWS
+  .13, me .14, vti1)
+- Static VPN tunnel 2: outside 52.22.42.120, inside 169.254.30.32/30 (AWS .33,
+  me .34, vti2)
+- Router: strongSwan (route-based, VTIs) + FRR, AS 65000, outbound prefix-list
+  `ONPREM-OUT` (172.16.0.0/16 le 24)
+- All console resources tagged Project=ans-labs, Lab=lab2-vpn, Owner=cody,
+  DeleteBy=same-day, ManagedBy=console
 
 ## Console fields I had to fill in
 
@@ -70,44 +90,105 @@ Each field, what I set, and what it does or why it matters.
 
 Surprises and things that broke (with the fix):
 
-- Strongswan vendor not in the download list → used Generic / Vendor agnostic; only 6 values are copied by hand anyway.
-- Router sent AWS's own 10.0.0.0/16 back to it (PfxSnt 2; AWS drops it, its ASN is in the AS_PATH) → outbound prefix-list ONPREM-OUT.
-- `systemctl is-active strongswan-starter` = inactive with tunnels up → `ipsec restart` starts strongSwan outside systemd; script now uses systemctl.
-- Couldn't stop tcpdump, even as root ("Permission denied") → Ubuntu's AppArmor profile blocks signals; use `tcpdump -c N`.
+- Strongswan vendor not in the download list → used Generic / Vendor agnostic;
+  only 6 values are copied by hand anyway.
+- Router sent AWS's own 10.0.0.0/16 back to it (PfxSnt 2; AWS drops it, its ASN
+  is in the AS_PATH) → outbound prefix-list ONPREM-OUT.
+- `systemctl is-active strongswan-starter` = inactive with tunnels up →
+  `ipsec restart` starts strongSwan outside systemd; script now uses systemctl.
+- Couldn't stop tcpdump, even as root ("Permission denied") → Ubuntu's AppArmor
+  profile blocks signals; use `tcpdump -c N`.
 - `show ip bgp summary` typed in bash → it's FRR syntax: `vtysh -c '...'`.
 - `aws login` session expired overnight → `aws login --profile admin`.
-- Session Manager plugin missing in WSL → installed AWS's .deb (now in the dotfiles restore steps).
-- No log group existed for the tunnel logs → added `aws_cloudwatch_log_group` to the Terraform (scaffolding, not an exam console step), so `terraform destroy` removes it.
-- 6b first try (drop tunnel 1): no loss at all. After 6a the traffic had stayed on tunnel 2 (the TGW doesn't fail back with ECMP off, and the router's hash also picked vti2) → find the active tunnel with `tcpdump -ni any icmp` first, then break that one.
-- After 6b, tunnel 2 looked down: ipsec up prints nothing on this box (found later: AppArmor's stroke profile blocks writing to the SSM terminal; `ipsec ... | cat` shows it), IPsec actually came back at 02:23:10, but BGP sat in Active (FRR retries every 120 s) → clear ip bgp; check statusall and the journal, not the up output.
-- iptables -Z fails on Ubuntu 24.04 (RULE_REPLACE failed, iptables-nft 1.8.10) → reset counters by deleting and re-adding the rules.
-- Step 10 re-render: "charon is already running … skipping daemon start", no tunnels. The old charon (from 21:43) survived `ipsec restart`, and root couldn't kill it ("Permission denied": AppArmor's charon profile blocks signals) → `apparmor_parser -R /etc/apparmor.d/usr.lib.ipsec.charon` (lab only), kill, remove the PID files, re-run.
-- `lab-leftovers.sh` after clean-up listed deleted resources: the tagging API (`resourcegroupstaggingapi get-resources`) doesn't filter by state and lags up to ~1 h → script now exits 3 for a tag-only hit instead of "leftovers found".
+- Session Manager plugin missing in WSL → installed AWS's .deb (now in the
+  dotfiles restore steps).
+- No log group existed for the tunnel logs → added `aws_cloudwatch_log_group` to
+  the Terraform (scaffolding, not an exam console step), so `terraform destroy`
+  removes it.
+- 6b first try (drop tunnel 1): no loss at all. After 6a the traffic had stayed
+  on tunnel 2 (the TGW doesn't fail back with ECMP off, and the router's hash
+  also picked vti2) → find the active tunnel with `tcpdump -ni any icmp` first,
+  then break that one.
+- After 6b, tunnel 2 looked down: ipsec up prints nothing on this box (found
+  later: AppArmor's stroke profile blocks writing to the SSM terminal;
+  `ipsec ... | cat` shows it), IPsec actually came back at 02:23:10, but BGP sat
+  in Active (FRR retries every 120 s) → clear ip bgp; check statusall and the
+  journal, not the up output.
+- iptables -Z fails on Ubuntu 24.04 (RULE_REPLACE failed, iptables-nft 1.8.10) →
+  reset counters by deleting and re-adding the rules.
+- Step 10 re-render: "charon is already running … skipping daemon start", no
+  tunnels. The old charon (from 21:43) survived `ipsec restart`, and root
+  couldn't kill it ("Permission denied": AppArmor's charon profile blocks
+  signals) → `apparmor_parser -R /etc/apparmor.d/usr.lib.ipsec.charon` (lab
+  only), kill, remove the PID files, re-run.
+- `lab-leftovers.sh` after clean-up listed deleted resources: the tagging API
+  (`resourcegroupstaggingapi get-resources`) doesn't filter by state and lags up
+  to ~1 h → script now exits 3 for a tag-only hit instead of "leftovers found".
 
 ## Exam rule confirmed
 
 One line each, with the practice question number where one applies.
 
-- Two tunnels per VPN: AWS Site‑to‑Site VPN uses two tunnels to provide high availability and automatic failover, with each tunnel placed in a different AWS Availability Zone. This ensures that if one tunnel goes down due to maintenance or failure, traffic seamlessly shifts to the other tunnel for uninterrupted connectivity. (Not seamless in practice: 26–50 s of loss in my tests, and only if the CGW has both tunnels configured.)
-- BGP vs static failover: VPN failover time is set by AWS's side: BGP hold timer 30 s plus TGW convergence (~50 s total in my test), even when the customer gateway shuts the tunnel down cleanly. BFD isn't available on Site-to-Site VPN (it is on Direct Connect), so there's no sub-second failover. (my numbers: BGP 50.1 s clean / ≈ 26 s silent drop, static 46.0 s clean). Static isn't faster: even without BGP, AWS took ~46 s to move the replies after an IKE DELETE.
-- No failback: with ECMP off the TGW stays on the tunnel it failed over to, even after the other tunnel and its BGP session are back.
-- ECMP: VGW can't ECMP across VPNs (one active tunnel); TGW spreads flows across tunnels/VPNs (needs VPN ECMP support + equal AS_PATH). Per flow, not per packet: 8 flows split 3/5 in my test. It's how to go past 1.25 Gbps per tunnel over VPN.
-- Steering with longer prefixes: Steering inbound traffic (AWS → on-prem) onto one tunnel or connection: advertise more specific prefixes on the preferred path. Longest prefix match wins over ECMP and over AS_PATH. Q40 / Q23
-- Steering with AS_PATH: prepend on the backup path so AWS prefers the other one for the same prefix; a longer AS_PATH also isn't "equal", so ECMP stops (24/24 on tunnel 1 with ECMP on). Weaker than a longer prefix, which wins before AS_PATH is compared.
-- TGW route priority, same prefix: static > prefix-list reference > VPC propagated > DX gateway propagated > Connect > VPN; among VPN BGP routes, shortest AS_PATH. Longest prefix always first.
-- The TGW route table shows the VPN *attachment* as the target, never a tunnel. Tunnel choice (ECMP, AS_PATH) is only visible from the customer side (tcpdump/counters).
-- Static vs propagated (same prefix): static wins, even a blackhole; the TGW drops the traffic while BGP stays up and the propagated route is hidden, not gone. Blackhole static = block a CIDR without touching BGP. Q10
-- Static VPN tunnel choice: AWS picks the active tunnel; the customer side can't steer it (no prefixes or AS_PATH). Failover follows tunnel status (IKE/DPD), and AWS doesn't fail back when the other tunnel returns. Need control → BGP. Q45
-- AS_PATH loop prevention: AWS drops a route that already has 64512 in its path (seen when my router echoed 10.0.0.0/16 back). Same reason sites sharing one ASN need different ASNs or `allowas-in`.
-- One flow = one tunnel: with two equal paths the router still sent every packet of one ping on vti1 (per-flow hash). ECMP needs many flows to show.
-- Tunnel won't come up → VPN tunnel activity logs (CloudWatch Logs), not VPC Flow Logs (they can't see IKE).
+- Two tunnels per VPN: AWS Site‑to‑Site VPN uses two tunnels to provide high
+  availability and automatic failover, with each tunnel placed in a different
+  AWS Availability Zone. This ensures that if one tunnel goes down due to
+  maintenance or failure, traffic seamlessly shifts to the other tunnel for
+  uninterrupted connectivity. (Not seamless in practice: 26–50 s of loss in my
+  tests, and only if the CGW has both tunnels configured.)
+- BGP vs static failover: VPN failover time is set by AWS's side: BGP hold timer
+  30 s plus TGW convergence (~50 s total in my test), even when the customer
+  gateway shuts the tunnel down cleanly. BFD isn't available on Site-to-Site VPN
+  (it is on Direct Connect), so there's no sub-second failover. (my numbers: BGP
+  50.1 s clean / ≈ 26 s silent drop, static 46.0 s clean). Static isn't faster:
+  even without BGP, AWS took ~46 s to move the replies after an IKE DELETE.
+- No failback: with ECMP off the TGW stays on the tunnel it failed over to, even
+  after the other tunnel and its BGP session are back.
+- ECMP: VGW can't ECMP across VPNs (one active tunnel); TGW spreads flows across
+  tunnels/VPNs (needs VPN ECMP support + equal AS_PATH). Per flow, not per
+  packet: 8 flows split 3/5 in my test. It's how to go past 1.25 Gbps per tunnel
+  over VPN.
+- Steering with longer prefixes: Steering inbound traffic (AWS → on-prem) onto
+  one tunnel or connection: advertise more specific prefixes on the preferred
+  path. Longest prefix match wins over ECMP and over AS_PATH. Q40 / Q23
+- Steering with AS_PATH: prepend on the backup path so AWS prefers the other one
+  for the same prefix; a longer AS_PATH also isn't "equal", so ECMP stops (24/24
+  on tunnel 1 with ECMP on). Weaker than a longer prefix, which wins before
+  AS_PATH is compared.
+- TGW route priority, same prefix: static > prefix-list reference > VPC
+  propagated > DX gateway propagated > Connect > VPN; among VPN BGP routes,
+  shortest AS_PATH. Longest prefix always first.
+- The TGW route table shows the VPN *attachment* as the target, never a tunnel.
+  Tunnel choice (ECMP, AS_PATH) is only visible from the customer side
+  (tcpdump/counters).
+- Static vs propagated (same prefix): static wins, even a blackhole; the TGW
+  drops the traffic while BGP stays up and the propagated route is hidden, not
+  gone. Blackhole static = block a CIDR without touching BGP. Q10
+- Static VPN tunnel choice: AWS picks the active tunnel; the customer side can't
+  steer it (no prefixes or AS_PATH). Failover follows tunnel status (IKE/DPD),
+  and AWS doesn't fail back when the other tunnel returns. Need control → BGP.
+  Q45
+- AS_PATH loop prevention: AWS drops a route that already has 64512 in its path
+  (seen when my router echoed 10.0.0.0/16 back). Same reason sites sharing one
+  ASN need different ASNs or `allowas-in`.
+- One flow = one tunnel: with two equal paths the router still sent every packet
+  of one ping on vti1 (per-flow hash). ECMP needs many flows to show.
+- Tunnel won't come up → VPN tunnel activity logs (CloudWatch Logs), not VPC
+  Flow Logs (they can't see IKE).
 
 ## Cost seen
 
-- Budget lab-monthly-5usd: $5/month, credits excluded, alerts at 50%/100% actual + 100% forecast.
-- Session 1: ≈ 3.7 h (21:35 to ≈ 01:15) × ~$0.19/h ≈ $0.70 at most; the TGW and VPN existed only for the last part, so probably less (estimate from README)
-- Session 2: 19:38 to ≈ 04:25 = ≈ 8.8 h × ~$0.19/h ≈ $1.65 (a second VPN + attachment overlapped briefly in step 10), including ≈ 2.75 h left running during a break (≈ $0.50; cheaper than rebuilding). Before midnight UTC ≈ 4.4 h ≈ $0.85 counts toward November.
-- Month boundary: the budget resets at 00:00 UTC on the 1st, so session 2's hours after that count toward December.
+- Budget lab-monthly-5usd: $5/month, credits excluded, alerts at 50%/100%
+  actual + 100% forecast.
+- Session 1: ≈ 3.7 h (21:35 to ≈ 01:15) × ~$0.19/h ≈ $0.70 at most; the TGW and
+  VPN existed only for the last part, so probably less (estimate from README)
+- Session 2: 19:38 to ≈ 04:25 = ≈ 8.8 h × ~$0.19/h ≈ $1.65 (a second VPN +
+  attachment overlapped briefly in step 10), including ≈ 2.75 h left running
+  during a break (≈ $0.50; cheaper than rebuilding). Before midnight UTC ≈ 4.4 h
+  ≈ $0.85 counts toward November.
+- Month boundary: the budget resets at 00:00 UTC on the 1st, so session 2's
+  hours after that count toward December.
 - Cost Explorer next day (service breakdown: VPC/TGW, VPN, EC2, public IPv4): $…
 - Budget alerts triggered: none / …
-- `lab-leftovers.sh` at ≈ 04:27: every per-type check clean; only the tagging API still listed the just-deleted resources (it lags up to ~1 h). Re-run at …:… → all clear: yes / no
+- `lab-leftovers.sh` at ≈ 04:27: every per-type check clean; only the tagging
+  API still listed the just-deleted resources (it lags up to ~1 h). Re-run at
+  …:… → all clear: yes / no

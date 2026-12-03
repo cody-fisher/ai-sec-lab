@@ -113,8 +113,10 @@ Where the `vpn.env` values are, in each *IPSec Tunnel #n* block:
 | `TUNNELn_INSIDE_CIDR` | #3 Tunnel Interface → Inside IP → Virtual Private Gateway (with /30) |
 | `AWS_ASN` | #4 BGP → Virtual Private Gateway ASN |
 
-Optional tightening: set `ike_peer_cidrs = ["<t1 outside ip>/32", "<t2 outside ip>/32"]`
-in a `terraform.tfvars` and apply again. That narrows the router's UDP 500/4500 ingress.
+Optional tightening: set
+`ike_peer_cidrs = ["<t1 outside ip>/32", "<t2 outside ip>/32"]` in a
+`terraform.tfvars` and apply again. That narrows the router's UDP 500/4500
+ingress.
 
 ## 4. Router (step 4)
 

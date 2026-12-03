@@ -1,8 +1,10 @@
 # 0007. Terraform runs as a scoped lab role with short-lived credentials
 
-- **Status:** Accepted
-- **Date:** 2026-11-29
-- **Amends:** 0005 (no AI tools with AWS access)
+- Status: Accepted
+- Date: 2026-11-29
+- Related: ADR 0005 (no AI tools with AWS access; amended by this ADR),
+  ADR 0009 (Terraform's AWS profile; amends this ADR)
+- Security impact: see `../security-reviews/01-aws-lab-access.md`
 
 ## Context
 
@@ -58,56 +60,59 @@ a control.
    `path = "/ans-lab/"`, and instance roles use only the two allowed managed
    policies (no inline policies).
 
-## Threat model
+## Options considered
 
-The data flow, trust boundaries, STRIDE threats, blast radius and framework
-mapping are in
-[docs/01-aws-lab-access.md](../docs/01-aws-lab-access.md).
+1. Admin user signs in with `aws login`; Terraform assumes a scoped lab
+   role. Chosen. No reusable AWS secret on disk and a bounded blast radius;
+   the cost is a re-login at least every 4 h and IAM needs that must be
+   widened on purpose.
+2. Admin IAM user access keys. Rejected: simplest, but a permanent secret
+   with full admin.
+3. IAM Identity Center and Organizations now. Rejected for now: best
+   long-term, but joining an Organization may end the Free Tier credits and
+   it costs about 4 h before the exam. Deferred to Phase 1 Lab A.
+4. GitHub Actions OIDC for the ANS labs. Rejected for now: right for CI;
+   overkill for labs that are half console work. Planned for Phase 1 Lab B.
 
 ## Consequences
 
-### Benefits
+- Positive: a leaked laptop file or a curious tool finds no reusable AWS
+  secret.
+- Positive: a bad plan can't touch IAM users, the admin user, billing, or
+  other Regions.
+- Positive: the pattern (a human signs in, then assumes a narrow role) is
+  the same shape as Phase 1 Lab A (Identity Center) and Lab B (OIDC to a
+  role), so it carries forward.
+- Negative: `aws login` has to be repeated when the session expires;
+  assumed-role sessions last at most 4 h, so long lab days need a re-login.
+- Negative: Terraform that needs other IAM actions (inline policies, other
+  managed policies, service roles for new services) fails until the role's
+  policy is widened on purpose.
 
-- A leaked laptop file or a curious tool finds no reusable AWS secret.
-- A bad plan can't touch IAM users, the admin user, billing, or other
-  Regions.
-- The pattern (a human signs in, then assumes a narrow role) is the same
-  shape as Phase 1 Lab A (Identity Center) and Lab B (OIDC to a role), so it
-  carries forward.
+## Security review
 
-### Costs
+Full review:
+[`security-reviews/01-aws-lab-access.md`](../security-reviews/01-aws-lab-access.md).
 
-- `aws login` has to be repeated when the session expires; assumed-role
-  sessions last at most 4 h, so long lab days need a re-login.
-- Terraform that needs other IAM actions (inline policies, other managed
-  policies, service roles for new services) fails until the role's policy is
-  widened on purpose.
+The main trust boundaries are the workstation and AI tools to the AWS API.
+The biggest accepted risk is that `PowerUserAccess` is still broad within
+the two allowed Regions; it is tightened in Phase 1. The review has the data
+flow, STRIDE table, framework mapping, blast radius and the rollback
+commands for the role.
 
-### Known gaps
+## Verification
 
-Listed in the threat model doc. The main one: `PowerUserAccess` is still
-broad within the two allowed Regions.
+- `aws sts get-caller-identity --profile ans-lab` shows an assumed-role ARN
+  for `ans-lab-terraform`.
+- `aws iam list-users --profile ans-lab` is denied.
+- `grep -c aws_access_key_id ~/.aws/credentials` finds nothing.
+- On Windows, there is no `%USERPROFILE%\.aws` folder, and the Claude
+  desktop app lists no AWS MCP server or plugin.
 
-## Rollback
+## Known gaps and when to revisit
 
-```bash
-aws iam delete-role-policy --profile admin \
-  --role-name ans-lab-terraform \
-  --policy-name lab-iam-and-regions
-aws iam detach-role-policy --profile admin \
-  --role-name ans-lab-terraform \
-  --policy-arn arn:aws:iam::aws:policy/PowerUserAccess
-aws iam delete-role --profile admin --role-name ans-lab-terraform
-```
-
-Then remove the `[profile ans-lab]` block from `~/.aws/config`.
-
-## Alternatives considered
-
-- **Admin IAM user access keys.** Simplest; rejected: permanent secret, full
-  admin.
-- **IAM Identity Center and Organizations now.** Best long-term; deferred to
-  Phase 1 Lab A because joining an Organization may end the Free Tier
-  credits and it costs about 4 h before the exam.
-- **GitHub Actions OIDC for the ANS labs.** Right for CI; overkill for labs
-  that are half console work. Planned for Phase 1 Lab B.
+- `PowerUserAccess` is broad within the two allowed Regions. Revisit when:
+  Phase 1 starts; the full list of gaps is in the review.
+- No Organization or Identity Center yet. Revisit when: Phase 1 Lab A,
+  after checking whether joining an Organization ends the Free Tier
+  credits.
