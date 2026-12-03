@@ -12,7 +12,8 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 - SSH key `id_ed25519`, which can push to every repo
 - `~/.kube/config` (cluster-admin on `lab`) and, later, `~/.aws/` and
   `~/.aws/sso/cache`
-- Private repos: `ai-sec-lab`, `identity-labs`, `dotfiles`
+- Repos: `ai-sec-lab` (public since 2026-11-22), `identity-labs` and
+  `dotfiles` (private)
 - Integrity of `master` (ruleset: require PR, linear history, no force push)
 
 **Data flow and trust boundaries:**
@@ -144,3 +145,6 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 - 2026-12-02: kind cluster recreated with the localhost bindings; gap
   closed.
 - 2026-12-02: gh token's `admin:public_key` scope removed; gap closed.
+- 2026-12-02: corrected: `ai-sec-lab` has been public since it was created,
+  so everything committed is published. Full-history gitleaks scan (45
+  commits) clean; licenses added (ADR 0013).

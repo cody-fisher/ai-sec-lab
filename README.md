@@ -189,3 +189,13 @@ Each project folder has its own README with setup steps.
 - [agentgateway](https://agentgateway.dev)
 - [Model Context Protocol](https://modelcontextprotocol.io)
 - [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/)
+
+## License
+
+- **Code** (Terraform, scripts, configuration, and code blocks in the docs):
+  [MIT](LICENSE).
+- **Writing** (every Markdown file: notes, ADRs, security reviews, READMEs):
+  [CC BY-NC-SA 4.0](LICENSE-docs.md). Share and adapt it with credit, not
+  commercially, under the same license.
+
+Why the split: [ADR 0013](adr/0013-license-code-mit-writing-cc-by-nc-sa.md).

@@ -67,3 +67,5 @@ Accepted unless marked otherwise.
 - [0011](0011-cost-guardrails.md): Cost guardrails: nightly report and
   tagged auto-delete, deployed by admin.
 - [0012](0012-ollama-on-windows.md): Run Ollama on Windows.
+- [0013](0013-license-code-mit-writing-cc-by-nc-sa.md): License the code
+  under MIT and the writing under CC BY-NC-SA 4.0.
