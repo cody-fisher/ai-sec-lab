@@ -1,0 +1,47 @@
+#!/bin/bash
+# Lab 4 web instance bootstrap (AL2023). Rendered by Terraform: name=${name}.
+# Installs server.py as a systemd service on port 80, then bind-utils for dig.
+# Done when /root/bootstrap-done exists. Log: /var/log/cloud-init-output.log
+set -euo pipefail
+
+install -d -m 0755 /opt/lab4
+echo '${server_py_b64}' | base64 -d > /opt/lab4/server.py
+chmod 0644 /opt/lab4/server.py
+
+# Runs as a throwaway user with only the right to bind port 80.
+cat > /etc/systemd/system/lab4-web.service <<'UNIT'
+[Unit]
+Description=Lab 4 web server (stdlib Python, port 80)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=LAB_NAME=${name}
+Environment=LAB_REGION=${region}
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/lab4/server.py
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now lab4-web.service
+
+# dig for the Route 53 tests (step 8). Not needed for serving, so a failure
+# here doesn't stop the bootstrap.
+for _ in 1 2 3; do
+  dnf install -y -q bind-utils && break
+  sleep 15
+done || true
+
+touch /root/bootstrap-done
