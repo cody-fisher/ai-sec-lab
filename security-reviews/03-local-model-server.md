@@ -32,7 +32,7 @@ now and from kind pods later · Related: ADR 0012,
 | 1–2. WSL and pods ↔ Ollama | Any process in 172.16.0.0/12 is trusted; no client identity | A caller pulls, overwrites or deletes models through the API | No request log tied to a caller | Prompts and outputs in plain HTTP on the virtual switch | One caller holds the GPU with long prompts | A compromised pod gets every API action, not just chat |
 | 3. LAN ↔ host firewall | A LAN device reaches the API if a broad rule comes back (Ollama update, accepted prompt) | n/a | n/a | Same exposure as row 1, to the whole LAN | Same, from the LAN | Same, from the LAN |
 | 4. Ollama ↔ registry | A model pulled from a spoofed or compromised source | Altered model weights or templates | n/a | n/a | n/a | A model-file parsing bug runs code as my user |
-| 5. Ollama ↔ GPU and disk | n/a | Any process running as my Windows user can replace files in `D:\ollama\models` | n/a | Ollama's server log on Windows may hold prompts **(verify)** | Other GPU work (games, other models) starves Ollama; a full `D:` stops pulls | A GPU driver bug runs code in the kernel; keep the driver updated |
+| 5. Ollama ↔ GPU and disk | n/a | Any process running as my Windows user can replace files in `D:\ollama\models` | n/a | Model files and the server log sit on my user's disk; at the default log level the log holds no prompts (checked 2026-12-02) | Other GPU work (games, other models) starves Ollama; a full `D:` stops pulls | A GPU driver bug runs code in the kernel; keep the driver updated |
 
 ## 2. Framework mapping
 
@@ -95,6 +95,6 @@ now and from kind pods later · Related: ADR 0012,
 - 2026-12-02: created from the threat model in ADR 0012. WSL access
   set up over NAT; two auto-created `ollama.exe` allow rules found and
   disabled; LAN access confirmed blocked with a phone test.
-- 2026-12-02: row added for boundary 5 and filled in as a best effort; K07
-  status set to "gap" to match the template's statuses. Linked from the
-  root README.
+- 2026-12-02: row added for boundary 5; Ollama server log checked (no prompts);
+  K07 status set to "gap" to match the template's statuses. Linked from the root
+  README.

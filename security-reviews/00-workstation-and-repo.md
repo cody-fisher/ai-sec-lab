@@ -33,9 +33,9 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 
 | Boundary | Spoofing | Tampering | Repudiation | Info disclosure | Denial of service | Elevation of privilege |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1. Windows ↔ WSL2 | WSL services forwarded to Windows `localhost` can't tell my tools from any other Windows process | Windows processes can write WSL files through `\\wsl$` (for example `~/.bashrc` or git hooks), and WSL can write Windows files through `/mnt/c` | n/a: one user on both sides | Windows tools running as me can read `~/.ssh`, `~/.kube/config` and the `aws login` cache through `\\wsl$` **(verify)** | `wsl --shutdown`, Windows updates or sleep stop every lab | Any Windows process running as me can run `wsl -u root` without a password |
+| 1. Windows ↔ WSL2 | WSL services forwarded to Windows `localhost` can't tell my tools from any other Windows process | Windows processes can write WSL files through `\\wsl$` (for example `~/.bashrc` or git hooks), and WSL can write Windows files through `/mnt/c` | n/a: one user on both sides | Windows tools running as me can reach `~/.ssh`, `~/.kube/config` and the `aws login` cache through `\\wsl.localhost` (checked 2026-12-02) | `wsl --shutdown`, Windows updates or sleep stop every lab | Any Windows process running as me can run `wsl -u root` without a password |
 | 2. WSL2 ↔ Docker / kind | n/a: local socket, no network identity | Anyone with socket access can change kind node filesystems and the static-pod manifests | Docker socket calls aren't logged per caller | A container with host mounts can read WSL files; kind nodes hold the cluster CA keys in `/etc/kubernetes/pki` | A runaway pod or image pull fills disk or RAM inside the 20 GB WSL limit | Docker socket is root-equivalent; kind nodes are privileged containers |
-| 3. Workstation ↔ GitHub | Stolen SSH key or gh token | Malicious commit pushed as me | Commits unsigned, so authorship can't be proven | Token in `~/.config/gh/hosts.yml` if keyring fails | Low | Token scopes broader than needed |
+| 3. Workstation ↔ GitHub | Stolen SSH key or gh token | Malicious commit pushed as me | Commits unsigned, so authorship can't be proven | Token in `~/.config/gh/hosts.yml` if keyring fails | Low | gh token has `admin:public_key` and `gist`, more than repo and PR work need; `admin:public_key` lets a stolen token add its own SSH key |
 | 4. iPhone ↔ GitHub | Lost or stolen phone uses the token | Writes straight to `master`, skipping review | No signature on Shortcut commits | Token stored in the Shortcut | Low | Admin bypass lets this token skip every ruleset |
 | 5. AI tools ↔ credentials | n/a | Tool edits dotfiles or CI config | Hard to tell my edits from the tool's | A script reads `~/.kube/config`, `~/.aws/`, or uses the unlocked ssh-agent | Low | Tool inherits everything my user can do |
 | 6. Pods ↔ Ollama | Any process in range can call it | n/a | No request log tied to a caller | Prompts visible to anything on the network path | A pod can hog the GPU | n/a |
@@ -45,10 +45,10 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 | Framework item | Applies because | How it's handled | Status |
 | --- | --- | --- | --- |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-1 Insufficient Flow Control | `master` should only change through reviewed PRs | Ruleset: require PR, squash only, block force push, linear history | partial: admin bypass and the Shortcut skip it |
-| OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-2 Inadequate Identity and Access Management | Several tokens and keys can write to repos | gh token in keyring, SSH key with passphrase | partial: token scopes not yet reviewed |
+| OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-2 Inadequate Identity and Access Management | Several tokens and keys can write to repos | gh token in keyring, SSH key with passphrase; Shortcut token scoped to one repo | partial: gh token has two scopes it doesn't need (reviewed 2026-12-02) |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-6 Insufficient Credential Hygiene | Secrets could land in dotfiles or notes | Global gitleaks pre-commit hook from `dotfiles` (fails closed); gitleaks workflow on PRs and `master`; full-history scan clean 2026-11-29 | done: `SKIP_GITLEAKS=1` / `--no-verify` skip the hook, but CI still scans |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-10 Insufficient Logging and Visibility | Need to know who changed what | GitHub audit log exists | gap: never reviewed; commits unsigned |
-| OWASP Kubernetes Top 10 (2022): K01 Insecure Workload Configurations | kind nodes are privileged containers | Accepted for a local lab; never exposed beyond localhost | gap: accepted for a local lab |
+| OWASP Kubernetes Top 10 (2022): K01 Insecure Workload Configurations | kind nodes are privileged containers | Accepted for a local lab; API server and port mappings bound to 127.0.0.1 | gap: accepted for a local lab |
 | OWASP Kubernetes Top 10 (2022): K03 Overly Permissive RBAC | My kubeconfig is cluster-admin | Single-user lab | gap: accepted now; CKA phase adds scoped users |
 | OWASP Kubernetes Top 10 (2022): K10 Outdated Components | Toolchain and cluster age | Weekly `brew upgrade`; cluster recreated from `clusters/lab.yaml` | done |
 
@@ -66,12 +66,12 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 
 | Identity | Can do today | Needs to do | Action |
 | --- | --- | --- | --- |
-| Me (GitHub owner) | Everything, including ruleset bypass | Admin, but normally through PRs | Keep; consider bypass "for pull requests only" if the plan allows it **(verify)** |
-| iPhone Shortcut token | Write to `master` via admin bypass **(verify scopes)** | Append to one file in one repo | Fine-grained token: `ai-sec-lab` only, Contents read/write, 90-day expiry. Better: write to a `notes` branch or a separate notes repo, so it needs no bypass |
-| gh CLI token | Scopes from browser login **(verify with `gh auth status`)** | Repo and PR work | Drop scopes you don't use |
+| Me (GitHub owner) | Everything, including ruleset bypass | Admin, but normally through PRs | Keep the bypass on "Always" while the Shortcut needs it; then switch it to "For pull requests only" (ADR 0002) |
+| iPhone Shortcut token | Fine-grained: `ai-sec-lab` only, Contents read/write, Metadata read, no account permissions, 3-month expiry; reaches `master` through the admin bypass | Append to one file in one repo | Scope done. Next: write to a `notes` branch or a separate notes repo, so it needs no bypass; renew before it expires |
+| gh CLI token | `repo`, `read:org`, `gist`, `admin:public_key`, `admin:ssh_signing_key` (checked 2026-12-02) | Repo and PR work; `admin:ssh_signing_key` once commit signing is set up | `gh auth refresh -h github.com --remove-scopes gist,admin:public_key` |
 | SSH key | Push to all repos | Same | Keep passphrase; add commit signing (optional item in Next up) |
 | kubeconfig user | cluster-admin on `lab` | Same, for now | Revisit in Phase 2 |
-| Claude Code | Anything my user can do, minus file-tool deny rules | Read and write repo files, run tests | Keep deny rules; turn on the sandbox for OS-level enforcement **(verify)** |
+| Claude Code | Anything my user can do, minus file-tool deny rules | Read and write repo files, run tests | Keep deny rules; turn on Claude Code's sandbox (`/sandbox`) so file and network limits are enforced by the OS |
 | aws-mcp server | Nothing: removed 2026-11-29 from the desktop app and from Claude Code's user config. It had been connected with the management-account profile | Nothing (ADR 0005) | Done; `claude mcp list` should show no AWS server |
 
 ## 5. Known gaps
@@ -92,11 +92,17 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 - [ ] **Ollama has no authentication** once it listens on 0.0.0.0. The firewall
   rule limits the source range; a production version would put agentgateway with
   auth in front of it (Phase 3).
-- [ ] **kind API server bind address.** Default is localhost **(verify the port
-  mapping in `clusters/lab.yaml` binds 127.0.0.1)**.
+- [ ] **kind port mapping listened on all interfaces.** The API server stays
+  on 127.0.0.1 (kind's default), but `clusters/lab.yaml` mapped NodePort
+  30080 to host port 8080 with no `listenAddress`, so it listened on
+  0.0.0.0. Fixed in the file on 2026-12-02 (`listenAddress: "127.0.0.1"`);
+  done once the cluster is recreated.
+- [ ] **gh token has extra scopes.** `gist` and `admin:public_key` aren't
+  needed; remove them with `gh auth refresh` (section 4).
 - [ ] **Windows can read WSL home files.** ADR 0007 keeps AWS sign-in out of
-  Windows, but Windows tools running as me can likely still read the WSL
-  `aws login` cache, SSH key and kubeconfig through `\\wsl$` **(verify)**.
+  Windows, but Windows tools running as me can reach the WSL `aws login`
+  cache, SSH key and kubeconfig through `\\wsl.localhost` (checked
+  2026-12-02).
   Acceptable while no untrusted tool runs on Windows; a production version
   would keep credentials in a separate VM or a hardware-backed store.
 - [ ] **`wsl -u root` needs no password.** Any Windows process running as me
@@ -123,7 +129,10 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
   and CI workflow added, closing the secret-scan gap (recorded in ADR 0010).
 - 2026-12-02: aligned with the template: framework items named with list and
   edition, statuses set to done, partial or gap, rows added for boundaries 1
-  and 2, Ollama boundary linked to review 03, change log added. STRIDE rows
-  for boundaries 1 and 2 filled in as a best effort, which added two known
-  gaps (Windows reads of WSL files, passwordless `wsl -u root`). Linked from
+  and 2, Ollama boundary linked to review 03, change log added. Linked from
   the root README.
+- 2026-12-02: assumptions checked. Windows can reach WSL home files; the gh
+  token has two extra scopes; the Shortcut token is already fine-grained;
+  the kind port mapping listened on all interfaces (fixed in
+  `clusters/lab.yaml`). New gaps: Windows reads of WSL files, passwordless
+  `wsl -u root`, extra gh scopes.

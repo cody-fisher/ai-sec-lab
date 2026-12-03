@@ -37,8 +37,8 @@ automation).
 
 | Framework item | Applies because | How it's handled | Status |
 | --- | --- | --- | --- |
-| AWS Well-Architected Framework (2024) **(verify)**, Cost Optimization Pillar: COST02 (governance) / COST04 (decommission resources) | Labs are same-day by design, but people forget | Nightly report, tagged deletion, budget alerts, Cost Anomaly Detection (optional) | done |
-| AWS Well-Architected Framework (2024) **(verify)**, Security Pillar: SEC03 (least privilege) | Automation that can delete must be tightly scoped | Separate report/delete roles; deletes need both tags and a lab Region; describe is read-only | done |
+| AWS Well-Architected Framework (2024), Cost Optimization Pillar: COST02 (governance) / COST04 (decommission resources) | Labs are same-day by design, but people forget | Nightly report, tagged deletion, budget alerts, Cost Anomaly Detection (optional) | done |
+| AWS Well-Architected Framework (2024), Security Pillar: SEC03 (least privilege) | Automation that can delete must be tightly scoped | Separate report/delete roles; deletes need both tags and a lab Region; describe is read-only | done |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-10 Insufficient Logging and Visibility | Automated deletes must be traceable | Per-run logs (14 days), email per pass, CloudTrail management events | partial: CloudTrail not reviewed |
 
 ## 3. Blast radius and rollback
@@ -91,6 +91,6 @@ automation).
   and a separate billing email address (PR #16).
 - 2026-12-02: aligned with the template: STRIDE rows numbered, rows added
   for boundaries 2 and 5 (not checked yet), framework items named with
-  their list and edition (best effort), change log added. Rows 2 and 5
+  their list and edition, change log added. Rows 2 and 5
   filled in; data flow 4 updated for the two contact addresses from PR #16.
   Linked from the guardrails and root READMEs.

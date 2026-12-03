@@ -43,7 +43,7 @@ Claude desktop app (Windows) -> no AWS credentials, no AWS MCP servers
 
 | Boundary | Spoofing | Tampering | Repudiation | Info disclosure | Denial of service | Elevation of privilege |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1. Workstation ↔ AWS API | Stolen access keys reused from another machine. Control: no long-lived keys; temporary credentials only; sign-in needs MFA | n/a: TLS to AWS endpoints | Calls are attributable only through CloudTrail; Event history keeps 90 days and no trail is configured **(verify)** | Any process running as me can read the `aws login` cache under `~/.aws/` while it's valid | A session that expires mid-lab (4 h) stops Terraform until I sign in again | The admin session is full admin for its whole lifetime |
+| 1. Workstation ↔ AWS API | Stolen access keys reused from another machine. Control: no long-lived keys; temporary credentials only; sign-in needs MFA | n/a: TLS to AWS endpoints | Calls are attributable only through CloudTrail Event history, which keeps management events for 90 days; there is no trail (checked 2026-12-02) | Any process running as me can read the `aws login` cache under `~/.aws/` while it's valid | A session that expires mid-lab (4 h) stops Terraform until I sign in again | The admin session is full admin for its whole lifetime |
 | 2. AI tools ↔ AWS | AWS can't tell an agent using my credentials from me | Prompt injection makes an agent change `.tf` files or `~/.aws/config` so my next apply does something else. Control: I read every plan before `apply` | If an agent did reach AWS, CloudTrail shows my session, not the agent | A tool reads cached credentials or `terraform.tfstate` (resource details, sometimes secrets). Control: deny rules on `~/.aws/` and state files | n/a | An agent runs AWS commands, or a tool finds credentials it was never given. Control: AWS sign-in only in WSL; no AWS credentials on Windows; deny rules in `.claude/settings.json`; no AWS MCP servers or plugins |
 | 3. Terraform ↔ IAM | n/a | A plan rewrites an existing `/ans-lab/` role's trust policy to trust another principal. Control: plan review | IAM changes show under the `ans-lab-terraform` session, not my admin user's name | n/a | Detaching `AmazonSSMManagedInstanceCore` locks me out of lab instances (no SSH by design) | A plan creates an admin role and passes it to an EC2 instance. Control: IAM changes limited to `/ans-lab/`; attach limited to two managed policies; `iam:PassRole` only to EC2 |
 | 4. Terraform ↔ the account | n/a | Resources created in a forgotten Region or left running (cost). Control: Region deny outside `us-east-1` and `us-west-2`; $5 budget alert; same-day teardown checklist per lab; nightly guardrails (ADR 0011) | Console-built and Terraform-built resources are told apart only by tags (`ManagedBy=console`) | A bad plan opens a lab S3 bucket or security group to the internet. Control: plan review; SG rules commented with why they exist | Leftover resources use up quotas (EIPs, VPCs per Region) and block the next lab | `PowerUserAccess` allows almost every non-IAM action in two Regions (known gap) |
@@ -53,9 +53,9 @@ Claude desktop app (Windows) -> no AWS credentials, no AWS MCP servers
 
 | Framework item | Applies because | How it's handled | Status |
 | --- | --- | --- | --- |
-| AWS Well-Architected Framework (2024) **(verify)**, Security Pillar: SEC 2 Manage authentication for people and machines | People and Terraform authenticate to the account | Temporary credentials, MFA at sign-in | done |
-| AWS Well-Architected Framework (2024) **(verify)**, Security Pillar: SEC 3 Manage permissions | Terraform and instance roles act in the account | Lab role limited to `/ans-lab/` IAM, two managed policies and two Regions | partial: `PowerUserAccess` is broad within the two Regions |
-| CIS AWS Foundations Benchmark (v3.0.0) **(verify)**: identity controls (no root access keys, MFA on root and console users, no long-lived user access keys) | The account has a root user and an admin IAM user | No root access keys; MFA on root and admin; admin uses `aws login`, no access keys | done |
+| AWS Well-Architected Framework (2024), Security Pillar: SEC 2 Manage authentication for people and machines | People and Terraform authenticate to the account | Temporary credentials, MFA at sign-in | done |
+| AWS Well-Architected Framework (2024), Security Pillar: SEC 3 Manage permissions | Terraform and instance roles act in the account | Lab role limited to `/ans-lab/` IAM, two managed policies and two Regions | partial: `PowerUserAccess` is broad within the two Regions |
+| CIS AWS Foundations Benchmark (v7.0.0): identity controls (no root access keys, MFA on root and console users, no long-lived user access keys) | The account has a root user and an admin IAM user | No root access keys; MFA on root and admin; admin uses `aws login`, no access keys | done |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-6 Insufficient Credential Hygiene | State files, VPN pre-shared keys and keys sit next to the repo | `.gitignore`; gitleaks hook and CI (ADR 0010) | done; applies again in Phase 1 Lab B |
 | OWASP Top 10 for LLM Applications (2025): LLM06 Excessive Agency | An AI tool could hold AWS access it doesn't need | Claude Code has no AWS identity; no AWS MCP servers or plugins | partial: any process running as me in WSL can use the `aws login` session |
 
@@ -106,9 +106,10 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
 - [ ] **Any process running as me in WSL can use the `aws login` session**
   while it's valid. Open question for Phase 4: sandboxing AI tools inside
   WSL.
-- [ ] **No CloudTrail trail (verify):** ADR 0005 asked for CloudTrail;
-  Event history keeps management events for 90 days only. A production
-  account would have an organization trail to a separate log account.
+- [ ] **No CloudTrail trail** (checked 2026-12-02): ADR 0005 asked for
+  CloudTrail, but only Event history exists, which keeps management events
+  for 90 days. Acceptable for same-day labs; a production account would
+  have an organization trail to a separate log account.
 
 ## Before sharing
 
@@ -132,6 +133,5 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
 - 2026-12-02: converted to the template; data flow updated for the
   `ans-lab-tf` profile (ADR 0009); role rollback moved here from ADR 0007;
   guardrails (ADR 0011) and the gitleaks hook (ADR 0010) added as controls.
-  Empty STRIDE cells, blast-radius cells and framework editions filled in as
-  a best effort; items still marked **(verify)** are assumptions. Linked from
-  the root README.
+  STRIDE and blast-radius cells completed, framework editions added, and no
+  CloudTrail trail confirmed. Linked from the root README.
