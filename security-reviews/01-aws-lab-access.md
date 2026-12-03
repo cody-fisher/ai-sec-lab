@@ -47,7 +47,7 @@ Claude desktop app (Windows) -> no AWS credentials, no AWS MCP servers
 | 2. AI tools ↔ AWS | AWS can't tell an agent using my credentials from me | Prompt injection makes an agent change `.tf` files or `~/.aws/config` so my next apply does something else. Control: I read every plan before `apply` | If an agent did reach AWS, CloudTrail shows my session, not the agent | A tool reads cached credentials or `terraform.tfstate` (resource details, sometimes secrets). Control: deny rules on `~/.aws/` and state files | n/a | An agent runs AWS commands, or a tool finds credentials it was never given. Control: AWS sign-in only in WSL; no AWS credentials on Windows; deny rules in `.claude/settings.json`; no AWS MCP servers or plugins |
 | 3. Terraform ↔ IAM | n/a | A plan rewrites an existing `/ans-lab/` role's trust policy to trust another principal. Control: plan review | IAM changes show under the `ans-lab-terraform` session, not my admin user's name | n/a | Detaching `AmazonSSMManagedInstanceCore` locks me out of lab instances (no SSH by design) | A plan creates an admin role and passes it to an EC2 instance. Control: IAM changes limited to `/ans-lab/`; attach limited to two managed policies; `iam:PassRole` only to EC2 |
 | 4. Terraform ↔ the account | n/a | Resources created in a forgotten Region or left running (cost). Control: Region deny outside `us-east-1` and `us-west-2`; $5 budget alert; same-day teardown checklist per lab; nightly guardrails (ADR 0011) | Console-built and Terraform-built resources are told apart only by tags (`ManagedBy=console`) | A bad plan opens a lab S3 bucket or security group to the internet. Control: plan review; SG rules commented with why they exist | Leftover resources use up quotas (EIPs, VPCs per Region) and block the next lab | `PowerUserAccess` allows almost every non-IAM action in two Regions (known gap) |
-| 5. Repo ↔ GitHub | n/a: covered in review 00 | An edited `.terraform.lock.hcl` points at different provider hashes. Control: lock file reviewed in PR diffs; `terraform init` checks hashes | n/a: covered in review 00 | State files, VPN pre-shared keys or signing keys committed. Control: `.gitignore` for state, `.env`, keys and VPN configs; gitleaks on every commit and in CI (ADR 0010) | n/a | n/a |
+| 5. Repo ↔ GitHub | n/a: covered in review 00 | An edited `.terraform.lock.hcl` points at different provider hashes. Control: lock file reviewed in PR diffs; `terraform init` checks hashes | n/a: covered in review 00 | State files, VPN pre-shared keys or signing keys committed. Control: `.gitignore` for state, `.env`, keys and VPN configs; gitleaks on every commit and in CI (ADR 0010). The repo is public, so anything committed is published: the account ID and admin user name were, in `iam/trust.json` (now placeholders) | n/a | n/a |
 
 ## 2. Framework mapping
 
@@ -110,6 +110,12 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
   CloudTrail, but only Event history exists, which keeps management events
   for 90 days. Acceptable for same-day labs; a production account would
   have an organization trail to a separate log account.
+- [ ] **Account ID and admin user name are public.** They were committed in
+  `projects/ans-labs/iam/trust.json` to a public repo; the file now uses
+  placeholders, but git history keeps them. Neither is a credential, and the
+  user has MFA and no access keys, so this is accepted. Rewriting public
+  history wouldn't remove existing copies. A production team would keep
+  account IDs out of public repos from the start (ADR 0013).
 
 ## Before sharing
 
@@ -135,3 +141,6 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
   guardrails (ADR 0011) and the gitleaks hook (ADR 0010) added as controls.
   STRIDE and blast-radius cells completed, framework editions added, and no
   CloudTrail trail confirmed. Linked from the root README.
+- 2026-12-02: the repo turned out to be public since creation: account ID
+  and admin user name in `iam/trust.json` replaced with placeholders, and
+  the exposure recorded as a known gap.

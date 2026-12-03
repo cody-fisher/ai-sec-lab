@@ -6,6 +6,7 @@
     "ms-kubernetes-tools.vscode-kubernetes-tools",
     "tsandall.opa",
     "hashicorp.terraform",
+    "kddejong.vscode-cfn-lint",
     "timonwong.shellcheck",
     "bierner.markdown-mermaid",
     "davidanson.vscode-markdownlint",
