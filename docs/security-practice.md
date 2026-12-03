@@ -74,13 +74,25 @@ Frameworks by area:
   [OWASP Top 10 for Agentic Applications 2026][owasp-agentic],
   [OWASP MCP Top 10][owasp-mcp] (beta) and [MITRE ATLAS][atlas].
 - Workload identity: OWASP Non-Human Identities Top 10.
-- Kubernetes: OWASP Kubernetes Top 10, the NSA/CISA Kubernetes
-  Hardening Guide and the CIS Kubernetes Benchmark.
-- AWS: CIS AWS Foundations Benchmark and the Well-Architected Security
-  Pillar.
-- Pipelines and builds: OWASP Top 10 CI/CD Security Risks and SLSA.
+- Kubernetes: [OWASP Kubernetes Top 10][owasp-k8s], the NSA/CISA
+  Kubernetes Hardening Guide and the [CIS Kubernetes Benchmark][cis-k8s].
+- AWS: [CIS AWS Foundations Benchmark][cis-aws] and the
+  [Well-Architected Framework][waf] ([Security Pillar][waf-sec]).
+- Pipelines and builds: [OWASP Top 10 CI/CD Security Risks][owasp-cicd]
+  and [SLSA][slsa].
 - Governance: [NIST AI RMF][ai-rmf], its
   [Generative AI Profile][ai-600-1] and NIST SSDF (SP 800-218).
+
+Editions cited in the reviews today:
+
+- OWASP Top 10 for LLM Applications 2026 (published August 2026) and
+  OWASP Top 10 for Agentic Applications 2026.
+- OWASP Top 10 CI/CD Security Risks 2022 and OWASP Kubernetes Top 10
+  2022.
+- CIS AWS Foundations Benchmark v7.0.0 (April 2026).
+- AWS Well-Architected Framework 2024. AWS reorganized the framework on
+  2026-11-16 into Cloud Foundations and Cloud Workloads; re-map the
+  SEC and COST question numbers when a review is next updated.
 
 ## References
 
@@ -94,6 +106,13 @@ Frameworks by area:
 [owasp-agentic]: https://genai.owasp.org/top-10-for-agentic-applications-2026/
 [owasp-mcp]: https://owasp.org/www-project-mcp-top-10/
 [atlas]: https://atlas.mitre.org/
+[owasp-k8s]: https://owasp.org/www-project-kubernetes-top-ten/
+[cis-k8s]: https://www.cisecurity.org/benchmark/kubernetes
+[cis-aws]: https://www.cisecurity.org/benchmark/amazon-web-services
+[waf]: https://docs.aws.amazon.com/wellarchitected/latest/framework/framework.html
+[waf-sec]: https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/welcome.html
+[owasp-cicd]: https://owasp.org/www-project-top-10-ci-cd-security-risks/
+[slsa]: https://slsa.dev/
 [ai-rmf]: https://airc.nist.gov/airmf-resources/airmf/5-sec-core/
 [ai-600-1]: https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf
 [four-q]: https://shostack.org/files/papers/The_Four_Question_Framework.pdf

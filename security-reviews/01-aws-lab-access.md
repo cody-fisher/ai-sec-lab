@@ -57,7 +57,7 @@ Claude desktop app (Windows) -> no AWS credentials, no AWS MCP servers
 | AWS Well-Architected Framework (2024), Security Pillar: SEC 3 Manage permissions | Terraform and instance roles act in the account | Lab role limited to `/ans-lab/` IAM, two managed policies and two Regions | partial: `PowerUserAccess` is broad within the two Regions |
 | CIS AWS Foundations Benchmark (v7.0.0): identity controls (no root access keys, MFA on root and console users, no long-lived user access keys) | The account has a root user and an admin IAM user | No root access keys; MFA on root and admin; admin uses `aws login`, no access keys | done |
 | OWASP Top 10 CI/CD Security Risks (2022): CICD-SEC-6 Insufficient Credential Hygiene | State files, VPN pre-shared keys and keys sit next to the repo | `.gitignore`; gitleaks hook and CI (ADR 0010) | done; applies again in Phase 1 Lab B |
-| OWASP Top 10 for LLM Applications (2025): LLM06 Excessive Agency | An AI tool could hold AWS access it doesn't need | Claude Code has no AWS identity; no AWS MCP servers or plugins | partial: any process running as me in WSL can use the `aws login` session |
+| OWASP Top 10 for LLM Applications (2026): Excessive Agency | An AI tool could hold AWS access it doesn't need | Claude Code has no AWS identity; no AWS MCP servers or plugins | partial: any process running as me in WSL can use the `aws login` session |
 
 ## 3. Blast radius and rollback
 

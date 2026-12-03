@@ -84,9 +84,10 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 - [x] **No pre-commit secret scan.** Fixed 2026-11-29: `dotfiles` sets
   `core.hooksPath` to a gitleaks pre-commit hook for every repo, and
   `.github/workflows/gitleaks.yml` scans PRs and `master` as a backstop.
-- [ ] **Decoded tokens may land in shell history.** The `jwt`/`b64d` helpers are
-  used on real tokens. Add `HISTCONTROL=ignorespace` and paste tokens with a
-  leading space, or read them from the clipboard instead of the command line.
+- [x] **Decoded tokens may land in shell history.** Fixed 2026-12-02:
+  `HISTCONTROL=ignoreboth` already skipped commands with a leading space, and
+  `jwt`/`b64d` now read stdin or the clipboard when given no argument, so a
+  token never has to be on the command line (dotfiles PR #11).
 - [ ] **AI tools can read local credentials through scripts.** Deny rules aren't
   OS-level. Tracked as a Phase 4 threat-model input.
 - [ ] **Ollama has no authentication** once it listens on 0.0.0.0. The firewall
@@ -117,8 +118,9 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
   confirmed by the full-history scan above)
 - [ ] Images pinned by digest and signed; Actions pinned to a commit SHA: n/a
   (no images yet; the gitleaks workflow's Actions are pinned, ADR 0010)
-- [ ] TLS or mTLS on every hop; no secrets in logs, URLs or shell history: not
-  yet (decoded tokens can land in shell history, see known gaps)
+- [x] TLS or mTLS on every hop; no secrets in logs, URLs or shell history:
+  git over SSH, `gh` over HTTPS; token helpers keep secrets off the command
+  line (dotfiles PR #11)
 - [x] README links this review and lists the known gaps (root README,
   "Security reviews")
 
@@ -136,3 +138,5 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
   the kind port mapping listened on all interfaces (fixed in
   `clusters/lab.yaml`). New gaps: Windows reads of WSL files, passwordless
   `wsl -u root`, extra gh scopes.
+- 2026-12-02: shell-history gap closed: `jwt` and `b64d` read stdin or the
+  clipboard (dotfiles PR #11).
