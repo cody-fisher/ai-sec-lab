@@ -93,11 +93,11 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
 - [ ] **Ollama has no authentication** once it listens on 0.0.0.0. The firewall
   rule limits the source range; a production version would put agentgateway with
   auth in front of it (Phase 3).
-- [ ] **kind port mapping listened on all interfaces.** The API server stays
-  on 127.0.0.1 (kind's default), but `clusters/lab.yaml` mapped NodePort
-  30080 to host port 8080 with no `listenAddress`, so it listened on
-  0.0.0.0. Fixed in the file on 2026-12-02 (`listenAddress: "127.0.0.1"`);
-  done once the cluster is recreated.
+- [x] **kind port mapping listened on all interfaces.** `clusters/lab.yaml`
+  mapped NodePort 30080 to host port 8080 with no `listenAddress`, so it
+  listened on 0.0.0.0. Fixed 2026-12-02: `listenAddress` and
+  `apiServerAddress` set to 127.0.0.1, cluster recreated, and
+  `docker port lab-control-plane` shows only 127.0.0.1 for 6443 and 30080.
 - [ ] **gh token has extra scopes.** `gist` and `admin:public_key` aren't
   needed; remove them with `gh auth refresh` (section 4).
 - [ ] **Windows can read WSL home files.** ADR 0007 keeps AWS sign-in out of
@@ -140,3 +140,5 @@ ADR 0002, 0004, 0005, 0006, 0008, 0010 · Status: draft_
   `wsl -u root`, extra gh scopes.
 - 2026-12-02: shell-history gap closed: `jwt` and `b64d` read stdin or the
   clipboard (dotfiles PR #11).
+- 2026-12-02: kind cluster recreated with the localhost bindings; gap
+  closed.
