@@ -110,12 +110,18 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
   CloudTrail, but only Event history exists, which keeps management events
   for 90 days. Acceptable for same-day labs; a production account would
   have an organization trail to a separate log account.
-- [ ] **Account ID and admin user name are public.** They were committed in
-  `projects/ans-labs/iam/trust.json` to a public repo; the file now uses
-  placeholders, but git history keeps them. Neither is a credential, and the
-  user has MFA and no access keys, so this is accepted. Rewriting public
-  history wouldn't remove existing copies. A production team would keep
-  account IDs out of public repos from the start (ADR 0013).
+- [ ] **Account ID is public.** It was committed in
+  `projects/ans-labs/iam/trust.json` (2026-11-30 to 2026-12-02) to a public
+  repo; the file now uses placeholders, but git history keeps it. The admin
+  user name published with it no longer exists: the user was renamed on
+  2026-12-04 (same unique ID, so the role's trust policy followed). An
+  account ID isn't a credential, and the user has MFA and no access keys, so
+  this is accepted. Copies may already exist outside GitHub (204 unique
+  cloners in 14 days, CI included), so rewriting history wouldn't undo it.
+  Revisit after the ANS-C01 exam (2026-12-12): rewrite history with
+  `git filter-repo` and ask GitHub Support to purge PR refs, if still wanted.
+  A production team would keep account IDs out of public repos from the
+  start (ADR 0013).
 
 ## Before sharing
 
@@ -144,3 +150,9 @@ aws iam delete-role --profile admin --role-name ans-lab-terraform
 - 2026-12-02: the repo turned out to be public since creation: account ID
   and admin user name in `iam/trust.json` replaced with placeholders, and
   the exposure recorded as a known gap.
+- 2026-12-04: admin IAM user renamed, so the user name published in git
+  history no longer exists. Checked first that nothing referenced it by
+  name (no direct or inline policies; access through the `Admins` group with
+  `AdministratorAccess`). The unique ID was unchanged, the
+  `ans-lab-terraform` trust policy followed the rename, and `tfwho --expect
+  ans-lab-terraform` passed.
