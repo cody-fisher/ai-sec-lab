@@ -239,12 +239,14 @@ On web-1 (SSM session):
 
 ```bash
 dig +short app.lab.internal          # the ALB's IPs (alias A record)
-for i in $(seq 1 50); do dig +short @169.254.169.253 w.lab.internal; done | sort | uniq -c
-# roughly 35 x web-1's IP, 15 x web-2's IP (weights 70/30, per query, not per client)
+for i in $(seq 1 50); do dig +short @169.254.169.253 w.lab.internal; sleep 1.1; done | sort | uniq -c
+# about a minute; roughly 35 x web-1's IP, 15 x web-2's IP (weights 70/30)
 curl -s -H "Host: shop.example" -H "X-Origin-Verify: <secret>" http://app.lab.internal/ | head -1   # lab4-web-1
 ```
 
-`169.254.169.253` is the Route 53 Resolver; querying it directly skips the
-local cache (systemd-resolved), so each query is a fresh weighted pick. Unlike
-Global Accelerator, a weighted or failover change in Route 53 changes the IPs
-clients get, and only after their cached TTL expires.
+`169.254.169.253` is the Route 53 Resolver. Querying it directly skips the
+instance's local cache (systemd-resolved), but the Resolver caches each answer
+for the record's TTL itself. With TTL 1, back-to-back queries (50 in about a
+second) all get one cached pick; the `sleep 1.1` lets every query get a fresh
+weighted pick. Unlike Global Accelerator, a weighted or failover change in
+Route 53 changes the IPs clients get, and only after their cached TTL expires.
