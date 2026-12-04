@@ -7,19 +7,22 @@ state, the owner runs every command, `AWS_PROFILE=ans-lab-tf`.
 
 ```bash
 awsp ans-lab-tf
-tfp            # tfwho --expect (.tf-expect-role) → tfcheck → plan -out plan.tfplan → tfplan-summary
-tfa            # terraform apply plan.tfplan: exactly the plan you reviewed
+tfp            # tfwho --expect (.tf-expect-role) → tfcheck → plan -out plan.tfplan → summary
+tfa            # applies that plan: exactly what you reviewed
 tfo            # outputs
+tfp -destroy   # at the end, then tfa
 ```
 
 | Command | What it does | Gotcha |
 | --- | --- | --- |
-| `tfp` | Role check, offline checks, plan to `plan.tfplan`, summary | Extra arguments go to `terraform plan`. `TFP_SKIP_CHECK=1 tfp` skips tfcheck |
-| `tfa` | Applies `plan.tfplan` only | "Saved plan is stale" means state changed since the plan: run `tfp` again |
+| `tfp` | Role check, offline checks, plan to `plan.tfplan`, summary | Extra arguments go to `terraform plan` (`tfp -var lock_alb_sg=true`). `TFP_SKIP_CHECK=1 tfp` skips tfcheck |
+| `tfp -o lab4.tfplan` | Same, with a named plan file | `tfa` then applies that file (the last plan `tfp` wrote in this directory) |
+| `tfa` / `tfa lab4.tfplan` | Applies the last plan `tfp` wrote here, or the file named | "Saved plan is stale" means state changed since the plan: run `tfp` again |
+| `tfp -h`, `tfa -h`, `tfwho -h`, `tfcheck -h` | Usage for each helper | `dothelp tf` lists everything |
 | `tfp -destroy` then `tfa` | Reviewed destroy: the summary shows every delete first | Delete console resources that live in Terraform's VPCs first (e.g. a TGW attachment's ENI blocks deleting the subnet, and the destroy hangs) |
 | `tfo -raw <name>` | One output without quotes, for `$(...)` | `tfo -json \| jq` for everything |
 | `tfsl` | `terraform state list`: what Terraform thinks exists | Empty after a destroy; reads local state only |
-| `tfplan-summary [-p prefix] [plan]` | Totals, one line per resource, warnings for deletes, prefixes, 0.0.0.0/0 ingress | `../scripts/plan-summary.sh` adds the ADR 0007 checks |
+| `tfplan-summary [-p prefix] [plan]` | Totals, one table per Region (headed columns), warnings for deletes (one line for a full destroy), prefixes, 0.0.0.0/0 ingress | In `projects/ans-labs`, `tfp` runs `scripts/plan-summary.sh` instead (named in `.tf-plan-summary`), which adds the ADR 0007 checks |
 | `terraform destroy` | Destroy without a saved plan | No alias on purpose; prefer `tfp -destroy` + `tfa` |
 
 ## Checks (no cloud calls)

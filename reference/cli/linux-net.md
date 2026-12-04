@@ -21,6 +21,24 @@ Run as root on a Linux router (Ubuntu 24.04 in Lab 2).
 | `iptables -I INPUT -i vti1 -p icmp --icmp-type echo-reply` | A rule with no target only **counts**: echo replies per interface | |
 | `iptables -Z INPUT` | Zero counters | Fails on Ubuntu 24.04 (iptables-nft 1.8.10, `RULE_REPLACE failed`): delete and re-add the rule instead |
 
+## DNS and HTTP tests (any shell; Lab 4)
+
+`dig`, `mtr`, `whois` and `ipcalc` come from the dotfiles Brewfile (`bind`,
+`mtr`, `whois`, `ipcalc`); Amazon Linux has `dig` in `bind-utils`.
+
+| Command | What it does | Gotcha |
+| --- | --- | --- |
+| `dig +short <name>` | Just the answers | Order rotates between queries; the set is what counts |
+| `dig +short @169.254.169.253 <name>` (in a VPC) | Ask the VPC's Route 53 Resolver directly, skipping the instance's local cache | The Resolver caches for the record's TTL itself: to see weighted answers, wait longer than the TTL between queries |
+| `getent ahostsv4 <name> \| awk '{print $1}' \| sort -u` | IPv4 addresses without `dig` installed | Uses the system resolver, cache included |
+| `curl -s -o /dev/null -m 10 -w '%{http_code}\n' <url>` | Status code only; `000` = no answer within 10 s | Defined as `hc()` in Lab 4's `tests.md`. Check a helper's name with `type -t <name>` first: `code` and `ga` were taken |
+| `curl -s -H "Host: shop.example" http://<alb>/` | Test host-based rules without DNS | Host matching is case-insensitive |
+| `curl -sN <url>` | Print a streamed response as it arrives (`-N` turns off buffering) | Exit 18 = the transfer was cut with data outstanding |
+| `curl -sI <url> \| grep -iE '^HTTP\|x-cache'` | Status and CloudFront cache result | `x-cache: Error from cloudfront` = CloudFront's own error, not the origin's |
+| `mtr -rwc 10 <host>` (as root) or `mtr --tcp -P 443 -rwc 10 <host>` | Per-hop loss and latency (report mode) | Needs raw sockets on Linux: `sudo`, or the TCP/UDP modes |
+| `ipcalc 10.40.0.0/16` | Network, broadcast, host range, size | |
+| `whois <ip>` | Who owns an address block | |
+
 ## tcpdump
 
 | Command | What it does | Gotcha |
