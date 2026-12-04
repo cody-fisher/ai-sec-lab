@@ -212,20 +212,20 @@ WAF and header rule, so send the secret and a Host its rules know:
 GA=a0123456789abcdef.awsglobalaccelerator.com     # lab4-ga → DNS name
 dig +short $GA                                     # the two static IPs
 IP1=$(dig +short $GA | head -1); IP2=$(dig +short $GA | tail -1)
-ga() { curl -s -m 3 -H "Host: shop.example" -H "X-Origin-Verify: $ORIGIN_SECRET" "http://$1/" | head -1; }
-for i in $(seq 1 30); do ga $IP1; sleep 1; done | sort | uniq -c   # your nearest Region's instance
+gacurl() { curl -s -m 3 -H "Host: shop.example" -H "X-Origin-Verify: $ORIGIN_SECRET" "http://$1/" | head -1; }
+for i in $(seq 1 30); do gacurl $IP1; sleep 1; done | sort | uniq -c   # your nearest Region's instance
 ```
 
 Now set the **us-east-1 endpoint group's traffic dial to 0** and run a slow
 loop while it takes effect:
 
 ```bash
-for i in $(seq 1 120); do printf '%s %s\n' "$(date +%T)" "$(ga $IP1)"; sleep 1; done
+for i in $(seq 1 120); do printf '%s %s\n' "$(date +%T)" "$(gacurl $IP1)"; sleep 1; done
 ```
 
 Expected: the answers move to `instance=lab4-west-web region=us-west-2`
 within about a minute. `dig +short $GA` still returns the same two IPs, and
-`ga $IP2` works too. Dial back to 100 → back to us-east-1.
+`gacurl $IP2` works too. Dial back to 100 → back to us-east-1.
 
 ## T8. Route 53 private hosted zone (step 8)
 
