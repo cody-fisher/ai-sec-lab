@@ -5,6 +5,7 @@
 # that only make sense in this repo.
 #
 # Usage (from a lab folder, e.g. projects/ans-labs/lab2-vpn):
+#   tfp                                     # runs this script (../.tf-plan-summary)
 #   ../scripts/plan-summary.sh              # newest *.tfplan in the current dir
 #   ../scripts/plan-summary.sh lab2.tfplan
 #
@@ -37,7 +38,9 @@ terraform show -json "$plan" | jq -r '
         elif ($e.references // []) | length > 0 then
           ($root.variables[($e.references[0] | sub("^var\\."; ""))].value // "?")
         else "?" end;
-  [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $rc
+  # Only creates and updates: a delete has no "after" values, and removing
+  # something cannot break these rules.
+  [.resource_changes[]? | select(.change.actions | index("create") or index("update"))] as $rc
   | [ ( $rc[] | select(.type == "aws_iam_role" or .type == "aws_iam_instance_profile")
         | select(.change.after.path != "/ans-lab/")
         | "!! IAM path is not /ans-lab/: \(.address)" ),
