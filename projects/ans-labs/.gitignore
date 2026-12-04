@@ -8,3 +8,6 @@
 *vpn-config*
 *.key
 keys/
+# Python bytecode from running a lab's helper scripts locally
+__pycache__/
+*.pyc

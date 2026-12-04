@@ -14,6 +14,8 @@ profile for Terraform. Plain `aws` commands use `ans-lab`.
 | `awsp <profile>` / `awsp` / `awsp -` | Switch, show or unset `AWS_PROFILE` (dotfiles) | For one command, prefix instead: `AWS_PROFILE=ans-lab cmd` |
 | `aws configure export-credentials --profile ans-lab --format process` | Prints resolved credentials in `credential_process` format | Behind the `ans-lab-tf` profile: Terraform's SDK can't read `aws login` credentials, so the CLI resolves them for it |
 | `tfwho --expect ans-lab-terraform` | Profile, identity and Region; fails if the role is wrong (dotfiles) | `tfp` runs it first |
+| `awsr us-west-2` / `awsr` / `awsr -` | Switch, show or unset `AWS_REGION` (dotfiles) | For one command: `AWS_REGION=us-west-2 cmd` or `--region` |
+| `ec2ls` | Instances that aren't terminated in the current Region: Name, ID, state, type, AZ, IPs (dotfiles) | Current Region only: `AWS_REGION=us-west-2 ec2ls` for the other |
 
 ## Session Manager (shell on an instance, no SSH)
 
@@ -21,6 +23,8 @@ profile for Terraform. Plain `aws` commands use `ans-lab`.
 | --- | --- | --- |
 | `aws ssm start-session --target <instance-id>` | Opens a shell as `ssm-user`; then `sudo -i` | Needs `session-manager-plugin` installed locally (dotfiles README, restore step 5). The instance needs an instance profile with `AmazonSSMManagedInstanceCore` and outbound 443 |
 | `aws ssm start-session --target "$(tfo -raw router_instance_id)"` | Same, ID straight from Terraform output | Idle sessions time out after ~20 min; background jobs in them stop |
+| `ssmi lab4-web-1` | Same, by Name tag (dotfiles); refuses if no running instance or several share the name | Current Region only |
+| `sudo journalctl -u <unit> --since "2 hours ago"` (on the instance) | A service's log, after the fact | journald keeps it: missed lines from a test can be read later |
 
 ## EC2 and VPN (describe calls)
 
@@ -41,6 +45,19 @@ with `State=deleted`; filter on state, as above.
 | --- | --- | --- |
 | `aws resourcegroupstaggingapi get-resources --tag-filters Key=Project,Values=ans-labs` | Everything carrying a tag, across services | Doesn't filter by state and lists deleted resources for up to ~1 h. Confirm with a `describe-*` call before calling it a leftover |
 | `AWS_PROFILE=ans-lab projects/ans-labs/scripts/lab-leftovers.sh` | Sweep of everything still billing in the lab Regions and global services | Exit 0 clean · 1 leftovers · 2 a check failed · 3 only the tagging API lists something (usually its lag) |
+
+## CloudFront, WAF logs and Route 53 (Lab 4)
+
+| Command | What it does | Gotcha |
+| --- | --- | --- |
+| `aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='<description>'].Id" --output text` | A distribution's ID from its description | |
+| `aws cloudfront get-distribution --id <id> --query '{status: Distribution.Status, webacl: Distribution.DistributionConfig.WebACLId}'` | `InProgress` or `Deployed`, and which web ACL is attached | Attaching a web ACL or changing behaviors redeploys to every edge (5–10 min); until then the old config serves |
+| `aws cloudfront sign --url <url> --key-pair-id <K…> --private-key file://keys/private.pem --date-less-than <UTC time>` | A **canned** signed URL (`Expires=`, `Signature=`, `Key-Pair-Id=`) | Runs locally with the private key, no API call. Covers that exact URL only |
+| same plus `--ip-address <ip>/32` or `--date-greater-than <UTC time>` | A **custom** signed URL (`Policy=` instead of `Expires=`) | Don't paste full signed URLs anywhere: they work for anyone until they expire, and a custom policy encodes the IP |
+| `aws s3 ls s3://<bucket>/<prefix>/ --recursive` | Objects with time, size, key | Times are in **local** time, not UTC |
+| `aws s3 cp s3://<bucket>/<key> - \| gunzip \| jq -c '{action, terminatingRuleId, args: .httpRequest.args}' \| sort \| uniq -c` | Summarize a direct-to-S3 WAF log file (gzipped JSON lines) | Firehose output isn't gzipped: drop `gunzip`. Add `t: (.timestamp/1000 \| todate)` for UTC times. Records include `httpRequest.clientIp` |
+| `aws route53 list-hosted-zones-by-name --dns-name lab.internal --query 'HostedZones[0].Id' --output text` | A hosted zone's ID | |
+| `aws route53 list-resource-record-sets --hosted-zone-id <id> --query "ResourceRecordSets[?Name=='w.lab.internal.'].{id: SetIdentifier, weight: Weight, ttl: TTL, value: ResourceRecords[0].Value}" --output table` | Check weighted records as Route 53 stores them | Record names end with a dot. Route 53 doesn't validate values: a typo'd IP keeps getting its share |
 
 ## CloudFormation
 
