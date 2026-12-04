@@ -24,6 +24,20 @@ git-gone                                             # delete local branches who
 | `git merge-tree --write-tree origin/master mybranch` | Would it merge cleanly? (no working-tree changes) |
 | `git check-ignore -v <file>` | Which ignore rule hides a file (`.gitignore` or `.git/info/exclude`) |
 
+### Bring master into a branch
+
+When master moves on while a branch is open (another PR merged), `git pull
+origin master` fails with "Diverging branches can't be fast-forwarded",
+because pulls here are fast-forward only. Merge instead:
+
+```bash
+git fetch origin && git merge origin/master   # then git push; no force-push needed
+```
+
+A merge keeps the pushed branch as it is, and the PR's squash-merge flattens
+the merge commit away. Rebasing also works, but it rewrites commits already
+pushed, so it needs `git push --force-with-lease`.
+
 ## Secret scanning
 
 | Command | What it does |

@@ -18,6 +18,26 @@
     "!Split sequence", "!Sub scalar", "!Sub sequence"
   ],
 
+  // Format Terraform on save (the HashiCorp extension runs `terraform fmt`,
+  // which only rewrites whitespace). validateOnSave stays off: validate needs
+  // `init`, and the owner runs those by hand (ADR 0005, ADR 0009).
+  "[terraform]": {
+    "editor.defaultFormatter": "hashicorp.terraform",
+    "editor.formatOnSave": true
+  },
+  "[terraform-vars]": {
+    "editor.defaultFormatter": "hashicorp.terraform",
+    "editor.formatOnSave": true
+  },
+
+  // Apply markdownlint's safe auto-fixes on save (spacing, list markers,
+  // blank lines around headings and fences). Line length is only reported.
+  "[markdown]": {
+    "editor.codeActionsOnSave": {
+      "source.fixAll.markdownlint": "explicit"
+    }
+  },
+
   // Hide noise from search and the file explorer
   "files.exclude": {
     "**/.terraform": true

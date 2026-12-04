@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Plan summary for the ANS labs: the generic tfplan-summary (dotfiles,
-# 48-tfplan.sh) with the lab's Name prefix, plus checks for the ans-labs rules
-# in ../CLAUDE.md and ADR 0007 that only make sense in this repo.
+# 48-tfplan.sh: totals, one table per Region, checks) with the lab's Name
+# prefix, then checks for the ans-labs rules in ../CLAUDE.md and ADR 0007
+# that only make sense in this repo.
 #
 # Usage (from a lab folder, e.g. projects/ans-labs/lab2-vpn):
+#   tfp                                     # runs this script (../.tf-plan-summary)
 #   ../scripts/plan-summary.sh              # newest *.tfplan in the current dir
 #   ../scripts/plan-summary.sh lab2.tfplan
 #
@@ -26,8 +28,19 @@ tfplan-summary -p "${lab%%-*}-" "$plan"
 
 echo
 echo "== ans-labs rules (ADR 0007) =="
+# shellcheck disable=SC2016  # $vars are jq variables, not shell
 terraform show -json "$plan" | jq -r '
-  [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $rc
+  . as $root
+  | def provider_region($key):
+      ($root.configuration.provider_config[$key].expressions.region // null) as $e
+      | if $e == null then "?"
+        elif ($e.constant_value | type) == "string" then $e.constant_value
+        elif ($e.references // []) | length > 0 then
+          ($root.variables[($e.references[0] | sub("^var\\."; ""))].value // "?")
+        else "?" end;
+  # Only creates and updates: a delete has no "after" values, and removing
+  # something cannot break these rules.
+  [.resource_changes[]? | select(.change.actions | index("create") or index("update"))] as $rc
   | [ ( $rc[] | select(.type == "aws_iam_role" or .type == "aws_iam_instance_profile")
         | select(.change.after.path != "/ans-lab/")
         | "!! IAM path is not /ans-lab/: \(.address)" ),
@@ -42,8 +55,12 @@ terraform show -json "$plan" | jq -r '
         | select(.value.name == "aws")
         | (.value.expressions // {} | keys - ["region", "default_tags"])[]
         | "!! provider block sets \(.) (only region and default_tags are allowed)" ),
-      ( (.variables.region.value // "us-east-1") as $r
+      ( .configuration.provider_config // {} | to_entries[]
+        | select(.value.name == "aws")
+        | .key as $k | provider_region($k) as $r
         | select($r != "us-east-1" and $r != "us-west-2")
-        | "!! region \($r) is outside the lab role (us-east-1/us-west-2)" ) ]
-  | if length == 0 then "ok: IAM paths, policies, provider block, region" else .[] end
+        | "!! provider \($k) region \($r) is outside the lab role (us-east-1/us-west-2)" ),
+      ( $rc[] | select(.module_address)
+        | "!! \(.address) is in a module: its Region could not be checked" ) ]
+  | if length == 0 then "ok: IAM paths, policies, provider blocks, every provider Region" else .[] end
 '
