@@ -84,7 +84,9 @@ SPIFFE ID         : spiffe://example.org/spire/agent/k8s_psat/demo-cluster/638c6
 SPIFFE ID         : spiffe://example.org/spire/agent/k8s_psat/demo-cluster/a74a9b80-...
 ```
 
-The last part is the node's Kubernetes UID (check). The `-node` entry
+The last part is the node's Kubernetes UID: `kubectl get nodes -o
+custom-columns=NAME:.metadata.name,UID:.metadata.uid` matched them to
+`lab-worker` and `lab-worker2`. The `-node` entry
 gives every agent that attested with the listed selectors one shared
 alias,
 `spiffe://example.org/ns/spire/sa/spire-agent`. Parenting the workload
@@ -236,8 +238,10 @@ CA #1 Valid Until:  2026-12-05 06:08:13 +0000 UTC
 - CA lifetime: 24 hours (plus 10 s), the default `ca_ttl`. The CA was
   created when the server started, about 2 minutes before the fetch.
 - The extra 10 s on both: SPIRE backdates "valid after" by 10 s so a
-  peer whose clock runs slightly behind still accepts the certificate
-  (check).
+  peer whose clock runs slightly behind still accepts the certificate.
+  The constant is `backdate = 10 * time.Second` in
+  [`pkg/server/ca/ca.go`](https://github.com/spiffe/spire/blob/v1.11.2/pkg/server/ca/ca.go)
+  (v1.11.2).
 - The agent rotates an SVID when half its lifetime has passed, so this
   one would be replaced after about 30 minutes.
 
@@ -258,6 +262,8 @@ printed):
   caller asks for, so the relying party must check `aud`.
 
 ## What I broke and what happened
+
+### 1. A service account no entry mentions
 
 I moved the client to a service account no entry mentions:
 
@@ -295,6 +301,78 @@ CLIENT=$(kubectl get pods -l app=client -o jsonpath='{.items[0].metadata.name}')
 The `other` service account is still there; `kubectl delete
 serviceaccount other` removes it.
 
+### 2. The SPIRE server down (2026-12-05)
+
+The next day, with the cluster still running, I scaled the server to zero
+and restarted the client, so a brand-new pod asked for an SVID while no
+server existed. The server keeps its keys and entries on a
+PersistentVolumeClaim, so scaling it back loses nothing.
+
+```bash
+kubectl scale statefulset spire-server -n spire --replicas=0
+kubectl wait -n spire --for=delete pod/spire-server-0 --timeout=60s
+kubectl rollout restart deployment client
+kubectl rollout status deployment client
+CLIENT=$(kubectl get pods -l app=client --field-selector=status.phase=Running \
+  -o jsonpath='{.items[0].metadata.name}')
+kubectl exec $CLIENT -- /opt/spire/bin/spire-agent api fetch \
+  -socketPath /run/spire/sockets/agent.sock | grep -E 'SPIFFE ID|Valid'
+kubectl logs -n spire daemonset/spire-agent --since=10m | grep -iE 'error|warn' | tail -5
+```
+
+Expected: the fetch works, because the agent already holds the
+registration entries and SVIDs it got from the server. It did:
+
+```text
+SPIFFE ID:              spiffe://example.org/ns/default/sa/default
+SVID Valid After:       2026-12-05 07:02:30 +0000 UTC
+SVID Valid Until:       2026-12-05 08:02:40 +0000 UTC
+CA #1 Valid After:      2026-12-04 06:08:03 +0000 UTC
+CA #1 Valid Until:      2026-12-05 06:08:13 +0000 UTC
+CA #2 Valid After:      2026-12-04 18:08:12 +0000 UTC
+CA #2 Valid Until:      2026-12-05 18:08:22 +0000 UTC
+CA #3 Valid After:      2026-12-05 06:08:12 +0000 UTC
+CA #3 Valid Until:      2026-12-06 06:08:22 +0000 UTC
+```
+
+- The SVID was signed at 07:02:40 (valid after minus the 10 s
+  backdate), so before I took the server down and before the new pod
+  existed. The agent caches one SVID per
+  registration entry, not per pod, so any pod that matches the entry gets
+  the cached one.
+- Meanwhile the agent kept trying to sync with the server, every 30–40 s:
+
+  ```text
+  level=error msg="Synchronize failed" error="failed to fetch authorized entries:
+    rpc error: code = Unavailable desc = ... dial tcp 10.96.78.41:8081: connect:
+    connection refused" subsystem_name=manager
+  ```
+
+  `10.96.78.41` is the `spire-server` Service's cluster IP. "Connection
+  refused" rather than a timeout: the Service had no pods behind it, and
+  kube-proxy rejects connections to a Service with no endpoints.
+- So with the server down, workloads keep their identity until the
+  cached SVID expires, here 08:02:40 at the latest. The agent can't
+  renew or pick up new entries. I didn't wait to see the expiry.
+
+Restored with:
+
+```bash
+kubectl scale statefulset spire-server -n spire --replicas=1
+kubectl rollout status statefulset spire-server -n spire
+```
+
+**CA rotation, seen by accident.** After a day of running, the bundle held
+three CAs, each created 12 hours after the last: half the 24 h `ca_ttl`.
+They overlap, so certificates signed by the old CA still verify while the
+new one takes over. CA #1 had expired an hour earlier but was still
+listed.
+
+**Gotcha:** right after `kubectl rollout restart`, `items[0]` picked the
+old client pod, which shows `Failed` while it shuts down (`api watch`
+exits non-zero on the stop signal). Select by
+`--field-selector=status.phase=Running` instead.
+
 ## Differences from the quickstart
 
 None seen on Kubernetes 1.37 or kind: no warnings, no deprecated-API
@@ -326,9 +404,11 @@ agent's own service-account token which Kubernetes issues and checks.
 
 ## Open questions
 
-- What happens to running workloads when the SPIRE server is down? The
-  agent should keep serving cached SVIDs until they expire, which is at
-  most 1 hour here, but can't renew them (check).
+- What exactly happens when the cached SVID expires with the server still
+  down? Break-it 2 showed workloads keep their identity until then, but I
+  didn't wait the hour.
+- When does SPIRE prune an expired CA from the bundle? CA #1 was still
+  listed an hour after it expired.
 - How and when does the agent renew SVIDs? The docs say at half the
   lifetime by default; `availability_target` changes that for long
   lifetimes. Next time, watch the client pod's logs (it runs
