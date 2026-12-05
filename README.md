@@ -159,6 +159,7 @@ I've accepted for now. The method is in
 | --- | --- | --- |
 | 00 | [Anatomy of my kind cluster](notes/00-cluster.md) | Kubernetes components |
 | 01 | *coming next* | |
+| 02 | [SPIRE quickstart on kind](notes/02-spire-quickstart.md) | SPIRE quickstart: node and workload attestation |
 
 ## Running it locally
 
